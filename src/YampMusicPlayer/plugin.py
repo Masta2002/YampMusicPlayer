@@ -22,30 +22,22 @@
 #
 #######################################################################
 
-from os import listdir
-from enigma import getDesktop
-from Components.config import config
+from Components.config import config, ConfigSubsection, ConfigYesNo
 from Plugins.Plugin import PluginDescriptor
-from Screens.MessageBox import MessageBox
-from .Yamp import YampScreenV33
+
 from . import _
+
+# Only what is needed when Enigma2 starts, everything else is imported when YAMP is opened.
+config.plugins.yampmusicplayer = ConfigSubsection()
+config.plugins.yampmusicplayer.yampInExtendedPluginlist = ConfigYesNo(default=True)
+config.plugins.yampmusicplayer.yampInMainMenu = ConfigYesNo(default=False)
 
 pname = _("YAMP Music Player")
 pdesc = _("Music Player with Artist-Art Background")
 
 
 def main(session, **kwargs):
-	display_width = getDesktop(0).size().width()
-	if display_width < 1280:  # minimum 1280x720 skin
-		session.open(MessageBox, _("This plugin needs a HD or FHD skin"), type=MessageBox.TYPE_ERROR, timeout=10)
-		return
-	MOUNTPOINT = "/media"
-	try:
-		mountpoints = listdir(MOUNTPOINT)
-	except Exception:
-		msgtext = _("Cannot open mountpoint %s") % (MOUNTPOINT)
-		session.open(MessageBox, msgtext, type=MessageBox.TYPE_ERROR, timeout=15)
-		return
+	from .Yamp import YampScreenV33  # noqa: PLC0415
 	session.openWithCallback(closePlayer, YampScreenV33)
 
 

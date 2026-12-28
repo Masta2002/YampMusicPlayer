@@ -24,7 +24,6 @@ yampDir = resolveFilename(SCOPE_PLUGINS, "Extensions/YampMusicPlayer/")  # e.g. 
 yampTitlecaseNochange = []
 minList, secList = [], []
 FANARTTVAPPAPIFILE = yampDir + '.YampFanarttvAppApi.key'
-FANARTTVPERSAPIFILE = yampDir + 'YampFanarttvPersonalApi.key'
 
 # Constants
 STATE_PLAY = 0

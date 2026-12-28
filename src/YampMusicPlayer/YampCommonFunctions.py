@@ -28,7 +28,12 @@ from mutagen.easymp4 import EasyMP4
 from mutagen.flac import FLAC
 from mutagen.mp3 import MP3
 from mutagen.oggvorbis import OggVorbis
+from twisted.internet.reactor import callFromThread, callInThread
+
+from . import __version__
 from .myLogger import LOG
+
+USERAGENT = f"YampMusicPlayer/{__version__} ( https://github.com/oe-alliance-plugins/YampMusicPlayer )"  # MusicBrainz wants a contact
 
 
 def readID3Infos(path):
@@ -163,27 +168,32 @@ def searchTrackAndDiscNumber(audio):
 	return tracknr
 
 
-def getUrlData(url, filename=None, params=None, headers=None, timeout=(3.05, 6), callback=None, fail=None):
-	headers = headers or {}
-	headers["user-agent"] = "Mozilla/5.0 (Linux; Android 14; SM-S918W Build/UP1A.231005.007; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/122.0.6261.119 Mobile Safari/537.36/122.0.6261.119"
+def getUrlData(url, filename=None, params=None, headers=None, timeout=(3.05, 6)):
 	errMsg = ""
+	response = None
 	try:
-		response = get(url, params=params, headers=headers, timeout=timeout, stream=True)
+		response = get(url, params=params, headers={"User-Agent": USERAGENT} | (headers or {}), timeout=timeout)
 		response.raise_for_status()
-	except exceptions.RequestException as e:
-		errMsg = str(e)
-		LOG('YampCommonFunctions: getUrlData_get: EXCEPT %s' % errMsg, "err")
-		response = None
-	if response and filename:
-		try:
-			open(filename, "wb").write(response.content)
-		except OSError as e:
-			errMsg = str(e)
-			LOG('YampCommonFunctions: getUrlData_writ: EXCEPT %s' % errMsg, "err")
-	if errMsg:
-		if fail:
-			fail(str(errMsg))
-		return str(errMsg)
-	if callback:
-		callback(response)
-	return response
+		if filename:
+			with open(filename, "wb") as f:
+				f.write(response.content)
+	except (exceptions.RequestException, OSError) as e:
+		errMsg = str(e) or type(e).__name__
+		LOG('YampCommonFunctions: getUrlData: EXCEPT %s' % errMsg, "err")
+	return response, errMsg
+
+
+def loadUrl(screen, url, filename=None, params=None, headers=None, timeout=(3.05, 6), callback=None, fail=None):
+	# Downloads in the background. The callbacks run in the main thread, because Enigma2 must not be used from another one.
+	def deliver(response, errMsg):
+		if screen.__dict__:  # empty as soon as Enigma2 has closed the screen
+			if errMsg:
+				if fail:
+					fail(errMsg)
+			elif callback:
+				callback(response)
+
+	def download():
+		callFromThread(deliver, *getUrlData(url, filename, params, headers, timeout))
+
+	callInThread(download)

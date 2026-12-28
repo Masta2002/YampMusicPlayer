@@ -25,7 +25,6 @@ from os.path import join, exists, isfile
 from re import sub
 from requests import get
 from urllib.parse import quote, unquote
-from twisted.internet.reactor import callInThread
 from xml.etree.cElementTree import fromstring as xml_fromstring
 from enigma import eListboxPythonMultiContent, eListbox, eTimer, fontRenderClass, RT_VALIGN_CENTER, RT_HALIGN_LEFT
 from Components.ActionMap import ActionMap, HelpableActionMap
@@ -44,7 +43,7 @@ from Tools.BoundFunction import boundFunction
 from skin import parseFont
 from .YampBoxDisplay import YampLCDRunningScreenV33, YampLCDScreenV33
 from .YampPixmaps import YampCoverArtPixmap
-from .YampCommonFunctions import getUrlData, readID3Infos
+from .YampCommonFunctions import loadUrl, readID3Infos
 from .YampGlobals import yampDir, COVERS_NO, LYRICSS_NO, LYRICSS_AZ, STATE_PLAY, LYRICSS_CHARTL, LYRICSS_LYRDIR, LYRICSS_FILE
 from .YampLyricsFunctions import getLyricsFileNames, getLyricsID3, searchLyricsfromFiles, textToList, addTimeOffset, delLyricsLine, lyricsClean
 from .myLogger import LOG
@@ -347,7 +346,7 @@ class YampLyricsScreenV33(Screen, HelpableScreen):
 		if artist and title:
 			url = "http://api.chartlyrics.com/apiv1.asmx/SearchLyricDirect?artist=%%22%s%%22&song=%%22%s%%22" % (quote(artist), quote(title))
 			callback = boundFunction(self.getLyricsParseXML, prio)
-			callInThread(getUrlData, url, timeout=GETLYRICSTIMEOUT, callback=callback, fail=self.getChartlyricsFailed)
+			loadUrl(self, url, timeout=GETLYRICSTIMEOUT, callback=callback, fail=self.getChartlyricsFailed)
 
 	def getLyricsParseXML(self, prio, xmlstring):
 		if self.lyricsFoundPrio < prio:

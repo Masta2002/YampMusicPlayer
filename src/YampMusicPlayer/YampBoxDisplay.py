@@ -31,7 +31,6 @@ from Screens.Screen import Screen
 from Tools.LoadPixmap import LoadPixmap
 from .YampGlobals import yampDir
 from .myLogger import LOG
-from . import _
 
 
 class YampLCDRunningScreenV33(Screen):  # for LCD 'Running Text'

@@ -108,33 +108,15 @@ class YampHelpScreenV33(Screen):
 		self["helpText"].pageDown()
 
 	def getHelpData(self):
-		print("getHelpData")
-		currentLanguage = 'en'  # default
+		language = config.osd.language.value.split("_")[0]
 		try:
-			currentLanguage = config.osd.language.getValue().split("_")[0]
+			with open(join(self.baseDir, "help.json"), encoding="utf-8") as f:
+				helpTexts = load(f)
+			self.helpData = helpTexts.get(language) or helpTexts["en"]
 		except Exception as e:
-			LOG('YampHelpScreenV33: getHelpData: language: EXCEPT %s' % (str(e)), 'err')
-		print("currentLanguage", currentLanguage)
-		helpFile = self.baseDir + "help.json"
-		print("helpFile", helpFile)
-		jsonDict = {}
-		try:
-			jsonDict = load(open(helpFile, 'r', encoding='utf-8'))
-			print("jsonDict", jsonDict)
-		except Exception as e:
-			print("jsonDict", e)
-			LOG('YampHelpScreenV33: getHelpData: load: EXCEPT %s' % (str(e)), 'err')
-		try:
-			for lang, data in jsonDict.items():
-				if lang == currentLanguage:
-					self.helpData = data
-					break
-		except Exception as e:
-			LOG('YampHelpScreenV33: getHelpData: helpData: EXCEPT %s' % (str(e)), 'err')
-		print("self.helpData", self.helpData)
+			LOG('YampHelpScreenV33: getHelpData: EXCEPT %s' % (str(e)), 'err')
 
 	def setScreenValues(self):
-		print("setScreenValues")
 		if self.actpage < 1:
 			self.actpage = 1
 		elif self.actpage > len(self.helpData):
