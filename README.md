@@ -16,6 +16,7 @@ YAMP - Yet Another Music Player: plays the music on your receiver, with pictures
 
 **Key features**
 - **Lists:** files, database and playlists
+- **Sources:** drives, cue sheets, internet radio (M3U, PLS) and media servers (UPnP/DLNA)
 - **Pictures:** cover search and artist art (fanart.tv), screensaver and slideshow
 - **Lyrics:** search, save, scroll, edit the times, karaoke
 - **Video clips:** plays the clip that belongs to a title

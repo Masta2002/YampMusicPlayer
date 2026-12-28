@@ -27,8 +27,10 @@ from Components.GUIComponent import GUIComponent
 from Components.MenuList import MenuList
 from Tools.Directories import SCOPE_CURRENT_SKIN, resolveFilename
 from Tools.LoadPixmap import LoadPixmap
+from .YampCommonFunctions import getSongExtension, getSongFile
 from .YampGlobals import EXTENSIONS, STATE_STOP, STATE_NONE, STATE_PLAY, STATE_PAUSE
 from .YampSkin import getSkinFile, YampListSkin
+from .YampStreams import streams
 from .myLogger import LOG
 
 
@@ -84,10 +86,14 @@ class YampPlayList(MenuList):
 			path = serviceref.getPath()
 		except Exception as e:
 			LOG('YampPlayList: PlaylistEntryComponent: path: EXCEPT: ' + str(e), 'err')
+		isRemote = streams.isRemote(path)
+		if isRemote:
+			streams.addName(path, serviceref.getName())
+		isAvailable = isRemote or isfile(getSongFile(path))
 		notAvailableColor = 0xFF0000
 		if not config.plugins.yampmusicplayer.playListIcons.value:
 			try:
-				if isfile(path):
+				if isAvailable:
 					res.append((eListboxPythonMultiContent.TYPE_TEXT, self.itemPosXno, self.myItemPosY, self.myItemWidthNo, self.myItemHeight, 0, self.alignVert, text))
 				else:
 					res.append((eListboxPythonMultiContent.TYPE_TEXT, self.itemPosXno, self.myItemPosY, self.myItemWidthNo, self.myItemHeight, 0, self.alignVert, text, notAvailableColor))
@@ -95,16 +101,16 @@ class YampPlayList(MenuList):
 				LOG('YampPlayList: PlaylistEntryComponent: append with color: EXCEPT: ' + str(e), 'err')
 		else:  # with icons
 			try:
-				if isfile(path):
+				if isAvailable:
 					res.append((eListboxPythonMultiContent.TYPE_TEXT, self.myItemPosX, self.myItemPosY, self.myItemWidth, self.myItemHeight, 0, self.alignVert, text))
 				else:
 					res.append((eListboxPythonMultiContent.TYPE_TEXT, self.myItemPosX, self.myItemPosY, self.myItemWidth, self.myItemHeight, 0, self.alignVert, text, notAvailableColor))
 			except Exception as e:
 				LOG('YampPlayList: PlaylistEntryComponent: append with color, icon: EXCEPT' + str(e), 'err')
 			png = None
-			extension = path.rsplit('.', 1)[-1].lower()
-			if extension in EXTENSIONS:
-				png = LoadPixmap(getSkinFile(f"filelist/{EXTENSIONS[extension]}.png"))
+			icon = EXTENSIONS.get(getSongExtension(path)[1:], "music" if isRemote else None)
+			if icon:
+				png = LoadPixmap(getSkinFile(f"filelist/{icon}.png"))
 			if png is not None:
 				try:
 					res.append((eListboxPythonMultiContent.TYPE_PIXMAP_ALPHABLEND, self.iconPosX, self.iconPosY, self.iconSizeX, self.iconSizeY, png, None, None, BT_SCALE))

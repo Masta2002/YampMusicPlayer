@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: YampMusicPlayer v3.3.2\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-28 18:53+0100\n"
+"POT-Creation-Date: 2026-12-28 19:28+0100\n"
 "PO-Revision-Date: 2025-09-26 19:22+0200\n"
 "Last-Translator: Mr.Servo <mrservo via GitHub.com>\n"
 "Language-Team: Dario Croci <spaeleus@croci.org>\n"
@@ -875,6 +875,9 @@ msgstr ""
 "MbID\n"
 " non trovato"
 
+msgid "Media servers"
+msgstr ""
+
 msgid "Min. number of lines for scrolling text"
 msgstr "Numero minimo righe per attivazione scorrimento"
 
@@ -1103,6 +1106,9 @@ msgstr "Playlists (%d)"
 
 msgid "Please enter timestamp offset value in milliseconds"
 msgstr "Inserire valore offset timestamp in millisecondi"
+
+msgid "Please wait..."
+msgstr ""
 
 msgid "Press OK to close."
 msgstr "Premere OK per chiudere."
@@ -1358,6 +1364,9 @@ msgstr "Grazie a"
 msgid "The database is empty. Online-search for fanart-pictures has been deactivated. To get all advantages from the database, think about adding files to it... As long as the online search is deactivated, you will not see this message again!"
 msgstr "Il database è vuoto. La ricerca online delle immagini fanart è stata disattivata. Per ottenere tutti i vantaggi dal database, aggiungervi dei file... Finché la ricerca online è disattivata, questo messaggio non apparirà più!"
 
+msgid "The stream cannot be played"
+msgstr ""
+
 msgid "There was an error when upgrading the database. To get all advantages from the new DB options, think about deleting the database and rebuild it by re-inserting all files..."
 msgstr "Errore nell'aggiornamento del database. Per ottenere tutti i vantaggi dalle nuove opzioni del DB, provvedere a rimuovere il database e a ricostruirlo inserendo di nuovo tutti i file..."
 
@@ -1404,6 +1413,9 @@ msgstr "Mostra il titolo solo una volta nella ricerca di artista/genere"
 #, python-format
 msgid "Titles (%d)"
 msgstr "Titoli (%d)"
+
+msgid "Titles of media servers cannot be added to the database"
+msgstr ""
 
 msgid "Toggle repeat"
 msgstr "Ripetizione On/Off"
@@ -3118,6 +3130,9 @@ msgstr "Non ordinato"
 
 msgid "nothing connected"
 msgstr "Nulla è connesso"
+
+msgid "nothing found"
+msgstr ""
 
 msgid "off"
 msgstr "Off"

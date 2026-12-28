@@ -25,7 +25,8 @@ from mutagen.id3 import ID3
 from mutagen.mp4 import MP4
 from Components.config import config
 from .YampGlobals import LYRICSS_NO, LYRICSS_MP3, LYRICSS_MP4, LYRICSS_M4A, LYRICSS_FLAC
-from .YampCommonFunctions import readTags, readTextFile
+from .YampCommonFunctions import getSongExtension, getSongFile, isLocalFile, readTags, readTextFile
+from .YampStreams import streams
 from .myLogger import LOG
 
 
@@ -60,7 +61,8 @@ def getLyricsID3(songFilename, foundPrio):
 		return "", LYRICSS_NO, foundPrio
 	lyrics = ""
 	pixNumLyrics = LYRICSS_NO
-	ext = splitext(songFilename)[1].lower()
+	ext = "" if streams.isRemote(songFilename) else getSongExtension(songFilename)
+	songFilename = getSongFile(songFilename)
 	try:
 		if ext == ".mp3":
 			lyrics = next((x.text for x in ID3(songFilename).getall("USLT") if x.text), "")
@@ -102,8 +104,8 @@ def textToList(text):  # the time stamps as text and in 1/90000 seconds, the lin
 def getLyricsFileNames(songFilepathExt):
 	title, album, genre, artist, albumartist, date, length, tracknr, strBitrate = readTags(songFilepathExt)  # so that saved lyrics keep their names
 	settings = config.plugins.yampmusicplayer
-	directory = settings.lyricsPath.value if settings.useSingleLyricsPath.value else dirname(songFilepathExt)
-	titleFromFileName = splitext(basename(songFilepathExt))[0]
+	directory = settings.lyricsPath.value if settings.useSingleLyricsPath.value or streams.isRemote(songFilepathExt) else dirname(songFilepathExt)
+	titleFromFileName = splitext(basename(songFilepathExt))[0] if isLocalFile(songFilepathExt) else sub("[/:]", "_", title)
 	artist, album = (sub("[/:]", "_", x).upper() for x in (artist, album))
 	name = join(directory, titleFromFileName)
 	nameLong = join(directory, f"{artist} - {album} - {titleFromFileName}")

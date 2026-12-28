@@ -22,7 +22,7 @@ from Tools.Directories import resolveFilename, SCOPE_PLUGINS
 
 yampDir = resolveFilename(SCOPE_PLUGINS, "Extensions/YampMusicPlayer/")  # e.g. /usr/lib/enigma2/python/Plugins/Extensions/YampMusicPlayer/
 yampTitlecaseNochange = []
-PLAYLIST_EXTENSIONS = (".e2pls", ".m3u", ".pls")
+PLAYLIST_EXTENSIONS = (".cue", ".e2pls", ".m3u", ".m3u8", ".pls")
 COVER_EXTENSIONS = (".jpg", ".jpeg", ".png", ".webp", ".gif")
 MEDIA_EXTENSIONS = PLAYLIST_EXTENSIONS + (".avi", ".dat", ".divx", ".flac", ".flv", ".m2ts", ".m4a", ".m4v", ".mkv", ".mov", ".mp2", ".mp3", ".mp4", ".mpeg", ".mpg", ".ogg", ".ts", ".vob", ".wav", ".wma", ".wmv")
 
@@ -110,6 +110,8 @@ EXTENSIONS = {
 		"gif": "picture_png",
 		"webp": "picture_png",
 		"e2pls": "playl_e2pls",
+		"cue": "playl_m3u",
 		"m3u": "playl_m3u",
+		"m3u8": "playl_m3u",
 		"pls": "playl_m3u"
 	}

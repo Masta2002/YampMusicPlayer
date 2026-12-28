@@ -43,6 +43,7 @@ from .YampCommonFunctions import isSameName, loadUrl, readID3Infos
 from .YampGlobals import COVERS_NO, LYRICSS_NO, STATE_PLAY, STATE_STOP, LYRICSS_LRCLIB, LYRICSS_LYRDIR, LYRICSS_FILE
 from .YampLyricsFunctions import addTimeOffset, getLyricsFileNames, getLyricsID3, getLyricsPrio, getTimeStamp, lyricsClean, searchLyricsfromFiles, textToList
 from .YampSkin import readSkin, YampListSkin
+from .YampSongPosition import YampSongPosition
 from .myLogger import LOG
 from . import _
 
@@ -64,6 +65,7 @@ class YampLyricsScreenV33(YampLcdText, Screen, HelpableScreen):
 		self.pigElement = None
 		self.par1 = None
 		self["lyrics"] = self.lyricslist
+		self["Song"] = YampSongPosition(parent)
 		self["songtitle"] = Label("")
 		self["artist"] = Label("")
 		self["album"] = Label("")

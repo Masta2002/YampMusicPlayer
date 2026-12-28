@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: YampMusicPlayer\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-28 18:53+0100\n"
+"POT-Creation-Date: 2026-12-28 19:28+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -784,6 +784,9 @@ msgid ""
 " not found"
 msgstr ""
 
+msgid "Media servers"
+msgstr ""
+
 msgid "Min. number of lines for scrolling text"
 msgstr ""
 
@@ -974,6 +977,9 @@ msgid "Playlists (%d)"
 msgstr ""
 
 msgid "Please enter timestamp offset value in milliseconds"
+msgstr ""
+
+msgid "Please wait..."
 msgstr ""
 
 msgid "Press OK to close."
@@ -1226,6 +1232,9 @@ msgstr ""
 msgid "The database is empty. Online-search for fanart-pictures has been deactivated. To get all advantages from the database, think about adding files to it... As long as the online search is deactivated, you will not see this message again!"
 msgstr ""
 
+msgid "The stream cannot be played"
+msgstr ""
+
 msgid "There was an error when upgrading the database. To get all advantages from the new DB options, think about deleting the database and rebuild it by re-inserting all files..."
 msgstr ""
 
@@ -1268,6 +1277,9 @@ msgstr ""
 
 #, python-format
 msgid "Titles (%d)"
+msgstr ""
+
+msgid "Titles of media servers cannot be added to the database"
 msgstr ""
 
 msgid "Toggle repeat"
@@ -2406,6 +2418,9 @@ msgid "not sorting"
 msgstr ""
 
 msgid "nothing connected"
+msgstr ""
+
+msgid "nothing found"
 msgstr ""
 
 msgid "off"

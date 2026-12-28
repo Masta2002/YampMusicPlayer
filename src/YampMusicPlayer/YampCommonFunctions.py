@@ -35,6 +35,8 @@ from twisted.internet.reactor import callFromThread, callInThread
 
 from . import __version__
 from .myLogger import LOG
+from .YampCue import CueSheets
+from .YampStreams import streams
 
 USERAGENT = f"YampMusicPlayer/{__version__} ( https://github.com/oe-alliance-plugins/YampMusicPlayer )"  # MusicBrainz wants a contact
 
@@ -49,9 +51,45 @@ def readTextFile(filename):  # lyrics and playlists made with Windows are often 
 	return text.replace("\r\n", "\n").replace("\r", "\n")
 
 
+cueSheets = CueSheets(readTextFile)
+
 def formatLength(seconds):  # "03:45", from one hour on "1:02:03"
 	length = str(timedelta(seconds=int(seconds)))
 	return length[-5:] if seconds < 3600 else length
+
+
+def getSongFile(path):  # the audio file of a title, "" if it is not a file of the box
+	if streams.isRemote(path):
+		return ""
+	track = cueSheets.getTrack(path)
+	return track.filename if track else path
+
+
+def isLocalFile(path):  # no title of a cue sheet, media server or radio station
+	return not cueSheets.isTrack(path) and not streams.isRemote(path)
+
+
+def getSongExtension(path):
+	return streams.getExtension(path) if streams.isRemote(path) else splitext(getSongFile(path))[1].lower()
+
+
+class CueFile:  # the tags of the last audio file, all titles of a cue sheet need the same ones
+	path = ""
+	tags = ()
+
+
+def readCueTags(path):
+	track = cueSheets.getTrack(path)
+	if track is None:  # the sheet is missing
+		return (basename(path), *["n/a"] * 6, -1, "n/a")
+	if CueFile.path != track.filename:
+		CueFile.path, CueFile.tags = track.filename, readTags(track.filename)
+	title, album, genre, artist, albumartist, date, length, tracknr, strBitrate = CueFile.tags
+	seconds = 0
+	for x in length.split(":"):
+		seconds = seconds * 60 + (int(x) if x.isdigit() else 0)
+	seconds = max(0, (track.end or seconds * 90000) - track.start) // 90000
+	return track.title, track.album or album, track.genre or genre, track.artist or artist, track.albumArtist or albumartist, track.date or date, formatLength(seconds) if seconds else "n/a", track.number, strBitrate
 
 
 def readWmaInfos(path):
@@ -100,7 +138,7 @@ def getFileNameInfos(path):
 
 def readID3Infos(path):
 	title, album, genre, artist, albumartist, *others = readTags(path)
-	if artist in ("", "n/a"):
+	if artist in ("", "n/a") and isLocalFile(path):
 		fileArtist, fileTitle = getFileNameInfos(path)
 		hasTitle = title != splitext(basename(path))[0]
 		if fileArtist and (not hasTitle or isSameName(title, fileTitle)):
@@ -112,6 +150,10 @@ def readID3Infos(path):
 
 
 def readTags(path):
+	if streams.isRemote(path):
+		return streams.getTags(path, formatLength)
+	if cueSheets.isTrack(path):
+		return readCueTags(path)
 	audio = None
 	title = ""
 	genre = artist = album = date = albumartist = length = strBitrate = "n/a"

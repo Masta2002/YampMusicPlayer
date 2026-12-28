@@ -29,6 +29,7 @@ from Components.config import config
 from Components.GUIComponent import GUIComponent
 from Components.Harddisk import harddiskmanager
 from Components.MenuList import MenuList
+from Tools.BoundFunction import boundFunction
 from Tools.Directories import fileExists
 from Tools.LoadPixmap import LoadPixmap
 
@@ -36,10 +37,11 @@ from . import _
 from .myLogger import LOG
 from .YampGlobals import EXTENSIONS, MEDIA_EXTENSIONS
 from .YampSkin import getSkinFile, YampListSkin
+from .YampStreams import SERVERS, streams
 
 
 class YampFileList(MenuList):
-	def __init__(self, directory, showDirectories=True, showFiles=True, showMountpoints=True, matchingPattern=None, useServiceRef=False, inhibitDirs=None, inhibitMounts=None, enableWrapAround=False, additionalExtensions=None):
+	def __init__(self, directory, showDirectories=True, showFiles=True, showMountpoints=True, matchingPattern=None, useServiceRef=False, inhibitDirs=None, inhibitMounts=None, enableWrapAround=False, additionalExtensions=None, showServers=False):
 		MenuList.__init__(self, [], enableWrapAround, eListboxPythonMultiContent)
 		self.additional_extensions = additionalExtensions
 		self.mountpoints = []
@@ -49,6 +51,10 @@ class YampFileList(MenuList):
 		self.showDirectories = showDirectories
 		self.showMountpoints = showMountpoints
 		self.showFiles = showFiles
+		self.showServers = showServers
+		self.usedServers = False
+		self.serverError = ""
+		self.wantedPath = None  # is selected when the server has answered
 		# example: matching .nfi and .ts files: r"^.*\.(nfi|ts)"
 		self.matchingPattern = matchingPattern
 		self.inhibitDirs = inhibitDirs or []
@@ -67,10 +73,13 @@ class YampFileList(MenuList):
 			if isDir:
 				png = LoadPixmap(getSkinFile("filelist/dir.png"))
 			else:
-				extension = name.split('.')
-				extension = extension[-1].lower()
-				if extension in EXTENSIONS:
-					png = LoadPixmap(getSkinFile(f"filelist/{EXTENSIONS[extension]}.png"))
+				path = absolute.getPath() if isinstance(absolute, eServiceReference) else ""
+				if streams.isRemote(path):
+					icon = EXTENSIONS.get(streams.getExtension(path)[1:], "movie" if streams.isVideo(path) else "music")
+				else:
+					icon = EXTENSIONS.get(name.split('.')[-1].lower())
+				if icon:
+					png = LoadPixmap(getSkinFile(f"filelist/{icon}.png"))
 			if png is not None:
 				# alphablending is really a performance killer, we should use it only with small graphics
 				res.append((eListboxPythonMultiContent.TYPE_PIXMAP_ALPHABLEND, self.iconPosX, self.iconPosY, self.iconSizeX, self.iconSizeY, png, None, None, BT_SCALE))
@@ -171,7 +180,91 @@ class YampFileList(MenuList):
 				return True
 		return False
 
+	# Folders of media servers: they answer later, until then there is only the way back
+
+	def getMediaServers(self):
+		from .YampMediaServers import mediaServers  # only needed with a media server
+		return mediaServers
+
+	def closeServers(self):  # the list is no longer shown
+		self.current_directory = None
+		if self.showServers and self.usedServers:
+			self.getMediaServers().changed = lambda: None
+
+	def isServerFolder(self):
+		return streams.isFolder(self.current_directory)
+
+	def getDirectoryName(self):
+		if self.current_directory == SERVERS:
+			return _("Media servers")
+		return self.getMediaServers().getFullName(self.current_directory) if self.isServerFolder() else self.current_directory or ""
+
+	def openServerFolder(self, directory, select=None):
+		self.current_directory = directory
+		self.usedServers = True
+		self.wantedPath = select
+		self.serverError = ""
+		servers = self.getMediaServers()
+		if directory == SERVERS:
+			servers.search(self.serversChanged)
+			self.serversChanged()
+		else:
+			content = servers.getContent(directory)
+			if content is None:
+				servers.load(directory, boundFunction(self.serverFolderLoaded, directory))
+			self.showServerEntries(content)
+
+	def serversChanged(self):
+		if self.current_directory == SERVERS and self.instance:
+			servers = self.getMediaServers()
+			entries = [(x, servers.getName(x), True) for x in servers.serverPaths]
+			self.showServerEntries(entries if entries or not servers.searching else None)
+
+	def serverFolderLoaded(self, directory, entries, error):
+		if self.current_directory == directory and self.instance:
+			self.serverError = error
+			self.showServerEntries(entries)
+
+	def showServerEntries(self, entries):  # None: still waiting
+		parent = self.getMediaServers().getParent(self.current_directory)
+		selected = self.wantedPath or self.getFilename()
+		self.list = [self.FileEntryComponent(name="<" + (_("List of Storage Devices") if parent is None else _("Parent Directory")) + ">", absolute=parent, isDir=True)]
+		for path, name, isDir in entries or []:
+			self.list.append(self.FileEntryComponent(name=name, absolute=path if isDir else self.getRemoteRef(path, name), isDir=isDir))
+		if not entries:
+			self.list.append(self.FileEntryComponent(name=_("Please wait...") if entries is None else self.serverError or _("nothing found"), absolute=None, isDir=False))
+		self.l.setList(self.list)
+		paths = [x[0][0].getPath() if isinstance(x[0][0], eServiceReference) else x[0][0] for x in self.list]
+		self.moveToIndex(paths.index(selected) if selected and selected in paths else 0)
+		if entries:
+			self.wantedPath = None
+
+	def getRemoteRef(self, path, name):
+		ref = eServiceReference(4097, 0, path)
+		ref.setName(name)
+		return ref
+
+	def searchServer(self, text):
+		directory = self.current_directory
+		if directory == SERVERS:
+			return
+		self.wantedPath = None
+		self.serverError = ""
+		self.showServerEntries(None)
+
+		def found(titles, error):
+			if self.current_directory == directory and self.instance:
+				self.serverError = error
+				self.showServerEntries([(*x, False) for x in titles])
+				self.list[0] = self.FileEntryComponent(name="<" + _("Parent Directory") + ">", absolute=directory, isDir=True)
+				self.l.setList(self.list)
+
+		self.getMediaServers().find(directory, text, found)
+
 	def changeDir(self, directory, select=None):
+		if streams.isFolder(directory):
+			self.openServerFolder(directory, select)
+			return
 		self.list = []
 		# if we are just entering from the list of mount points:
 		if self.current_directory is None:
@@ -184,6 +277,8 @@ class YampFileList(MenuList):
 				path = join(p.mountpoint, "")
 				if path not in self.inhibitMounts and not self.inParentDirs(path, self.inhibitDirs):
 					self.list.append(self.FileEntryComponent(name=p.description, absolute=path, isDir=True))
+			if self.showServers:
+				self.list.append(self.FileEntryComponent(name=_("Media servers") + " (UPnP/DLNA)", absolute=SERVERS, isDir=True))
 			files = []
 			directories = []
 		elif directory is None:
@@ -259,12 +354,14 @@ class YampFileList(MenuList):
 
 	def execBegin(self):
 		harddiskmanager.on_partition_list_change.append(self.partitionListChanged)
-		self.changeDir(self.current_directory, self.getFilename())
+		self.refresh()
 
 	def execEnd(self):
 		harddiskmanager.on_partition_list_change.remove(self.partitionListChanged)
 
 	def refresh(self):
+		if self.isServerFolder():  # is shown until another one is opened
+			return
 		self.changeDir(self.current_directory, self.getFilename())
 
 	def partitionListChanged(self, action, device):
@@ -290,7 +387,9 @@ class YampFileList(MenuList):
 		self.search(choice, "Path")
 
 	def search(self, choice, mode):
-		if choice is not None:
+		if choice is not None and self.isServerFolder():
+			self.searchServer(choice)
+		elif choice is not None:
 			self.list = []
 			pattern = compile(r"(?i)^.*%s.*(%s)$" % (escape(choice), "|".join(escape(x) for x in MEDIA_EXTENSIONS)))
 			getCurrDir = self.getCurrentDirectory()

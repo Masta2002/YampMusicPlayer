@@ -3,7 +3,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Yamp V3.3.5\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-28 18:53+0100\n"
+"POT-Creation-Date: 2026-12-28 19:28+0100\n"
 "PO-Revision-Date: 2025-09-26 19:20+0200\n"
 "Last-Translator: Mr.Servo <mrservo via GitHub.com>\n"
 "Language-Team: AlfredENeumann\n"
@@ -878,6 +878,9 @@ msgstr ""
 "MbID nicht\n"
 "gefunden"
 
+msgid "Media servers"
+msgstr "Medienserver"
+
 msgid "Min. number of lines for scrolling text"
 msgstr "Min. Anzahl Zeilen zum Aktivieren Scrollen"
 
@@ -1107,6 +1110,9 @@ msgstr "Wiedergabelisten (%d)"
 
 msgid "Please enter timestamp offset value in milliseconds"
 msgstr "Bitte Zeit-Offset für Zeitstempel in Millisekunden eingeben"
+
+msgid "Please wait..."
+msgstr "Bitte warten ..."
 
 msgid "Press OK to close."
 msgstr "Beenden mit OK."
@@ -1362,6 +1368,9 @@ msgstr "Dank an"
 msgid "The database is empty. Online-search for fanart-pictures has been deactivated. To get all advantages from the database, think about adding files to it... As long as the online search is deactivated, you will not see this message again!"
 msgstr "Die Datenbank ist leer. Die Online-Suche nach fanart-Bildern wurde deaktiviert. Um alle Vorteile der Datenbank zu nutzen, sollten Dateien in die Datenbank eingefügt werden... Solange die Online-Suche deaktiviert ist, erscheint diese Meldung nicht wieder!"
 
+msgid "The stream cannot be played"
+msgstr "Der Stream lässt sich nicht abspielen"
+
 msgid "There was an error when upgrading the database. To get all advantages from the new DB options, think about deleting the database and rebuild it by re-inserting all files..."
 msgstr "Beim Upgrade der Datenbank ist ein Fehler aufgetreten. Um alle Vorteile der neuen DB-Optionen zu erhalten, sollte die DB gelöscht und anschließend alle Dateien neu in die DB eingelesen werden..."
 
@@ -1407,6 +1416,9 @@ msgstr "Titel nur einmal bei Interpreten- oder Genreabfrage anzeigen"
 #, python-format
 msgid "Titles (%d)"
 msgstr "Titel (%d)"
+
+msgid "Titles of media servers cannot be added to the database"
+msgstr "Titel von Medienservern lassen sich nicht in die Datenbank aufnehmen"
 
 msgid "Toggle repeat"
 msgstr "Wiederholen ein/aus"
@@ -3130,6 +3142,9 @@ msgstr "unsortiert"
 
 msgid "nothing connected"
 msgstr "Nichts verbunden"
+
+msgid "nothing found"
+msgstr "nichts gefunden"
 
 msgid "off"
 msgstr "aus"

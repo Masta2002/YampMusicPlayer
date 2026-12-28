@@ -27,14 +27,14 @@ from enigma import eServiceReference
 from ServiceReference import ServiceReference
 
 from .myLogger import LOG
-from .YampCommonFunctions import readTextFile
+from .YampCommonFunctions import cueSheets, readTextFile
+from .YampStreams import streams
 
 
 class YampParsers:
 	MOUNTPOINT = "/media"
 	OK = 0
 	ERROR = 3
-	REMOTE_PROTOS = ("http://", "https://", "udp://", "rtsp://", "rtp://", "mms://")
 
 	def __init__(self):
 		self.list = []
@@ -62,10 +62,12 @@ class YampParsers:
 		self.list.append(service)
 
 	def getRef(self, filename, entry):
-		if not entry or entry.startswith(self.REMOTE_PROTOS):
-			return None  # no support for streams!
+		if not entry:
+			return None
+		if streams.isRemote(entry):
+			return ServiceReference(eServiceReference(4097, 0, entry))
 		path = entry if entry[0] == "/" else join(dirname(filename), entry)
-		if not exists(path):
+		if not exists(cueSheets.getSheetPath(path)):
 			path = self.tryMountpoints(path)
 		return path and ServiceReference(eServiceReference(4097, 0, path))
 
@@ -73,10 +75,20 @@ class YampParsers:
 		newpath = None
 		for p in self.mountpoints:
 			x = join(self.MOUNTPOINT, p, abspath[1:])  # ignore leading '/'!
-			if exists(x):
+			if exists(cueSheets.getSheetPath(x)):
 				newpath = x
 				break
 		return newpath
+
+
+class YampParserCue(YampParsers):
+	def open(self, filename):
+		self.clear()
+		for path in cueSheets.getTrackPaths(filename):
+			sref = ServiceReference(eServiceReference(4097, 0, path))
+			sref.ref.setName(cueSheets.getTrack(path).title)
+			self.addService(sref)
+		return self.list
 
 
 class YampParserE2pls(YampParsers):
@@ -102,7 +114,7 @@ class YampParserM3u(YampParsers):
 			return None
 		displayname = ""
 		for line in lines:
-			entry = line.replace('\\', '/')
+			entry = line if streams.isRemote(line) else line.replace('\\', '/')
 			if entry.startswith("#EXTINF:"):
 				displayname = line.partition(",")[2]
 			elif entry and not entry.startswith("#"):
@@ -124,13 +136,14 @@ class YampParserPls(YampParsers):
 		lines = self.readLines(filename)
 		if lines is None:
 			return None
-		if lines[0].lower() != "[playlist]":
+		if lines[0].lower() != "[playlist]":  # M3U with the wrong extension
 			return YampParserM3u().open(filename)
 		srefs = {}
 		for line in lines:
 			key, separator, value = line.partition("=")
 			if key.startswith("File"):
-				sref = self.getRef(filename, value.strip().replace('\\', '/'))
+				entry = value.strip()
+				sref = self.getRef(filename, entry if streams.isRemote(entry) else entry.replace('\\', '/'))
 				if sref:
 					srefs[key[4:]] = sref
 					self.addService(sref)

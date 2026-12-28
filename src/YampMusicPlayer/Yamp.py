@@ -63,7 +63,7 @@ from Tools.Directories import resolveFilename, SCOPE_CONFIG
 from . import _, __version__
 from .myLogger import LOG
 from .YampBoxDisplay import YampLcdText
-from .YampCommonFunctions import isSameName, loadUrl, readID3Infos, readTextFile
+from .YampCommonFunctions import cueSheets, getSongExtension, getSongFile, isLocalFile, isSameName, loadUrl, readID3Infos, readTextFile
 from .YampConfig import YampConfigScreenV33
 from .YampDatabaseList import DblistEntryComponent, DblistStackEntry, YampDatabaseList
 from .YampFileFunctions import readRcButtonTexts, writeLcd, writeLcdRunning
@@ -74,13 +74,15 @@ from .YampLyrics import YampLyricsScreenV33
 from .YampLyricsFunctions import getLyricsID3, searchLyricsfromFiles, textToList
 from .YampPixmaps import YampCoverArtPixmap, YampScreenSaver
 from .YampPlayList import YampPlayList
-from .YampPlaylistParsers import YampParserE2pls, YampParserM3u, YampParserPls
+from .YampPlaylistParsers import YampParserCue, YampParserE2pls, YampParserM3u, YampParserPls
 from .YampSettings import dirExcludeOptions
 from .YampSkin import getSkinFile, readSkin, YampClock
+from .YampSongPosition import YampSongPosition
+from .YampStreams import SERVERS, streams
 from .YampVideoSpecial import YampVideoLyricsV33, YampVideoTitleV33
 
 YAMPVERSION = f"V {__version__}"
-VERSIONDATE = 20261228
+VERSIONDATE = 20261229
 DOWNLOADBASETIME = 125
 FANARTDLTIMEMUL = 48
 FANARTDLTIMEPERSONALMUL = 4
@@ -91,6 +93,7 @@ INFOBARTEXTLIST = ('n/a', '   ', ' - ', ' . ')
 
 AUDIO_EXTENSIONS = (".mp2", ".mp3", ".wav", ".ogg", ".flac", ".m4a", ".wma")
 COVER_MINSIZE = 500
+COVER_STREAM = "/tmp/.id3coverart"
 PLAYLISTSERVICES = " ".join(f"4098:{x[1:]}" for x in PLAYLIST_EXTENSIONS)
 TITLESOFCATEGORY = {  # list with the titles of an entry
 	ARTISTLIST: (ARTISTTITLELIST, "artistID"), SEARCHARTISTLIST: (ARTISTTITLELIST, "artistID"),
@@ -129,13 +132,15 @@ class YampScreenV33(YampLcdText, Screen, YampClock, InfoBarBase, InfoBarSeek, In
 		if self.TvOff:
 			self.session.nav.stopService()
 		self.playlistparsers = {}  # parsers for external playlists
+		self.addPlaylistParser(YampParserCue, ".cue")
 		self.addPlaylistParser(YampParserM3u, ".m3u")
+		self.addPlaylistParser(YampParserM3u, ".m3u8")
 		self.addPlaylistParser(YampParserPls, ".pls")
 		self.addPlaylistParser(YampParserE2pls, ".e2pls")
 		self.playedSec = 0
 		startingDir = config.plugins.yampmusicplayer.musicFilePath.value
 		pattern = r"(?i)\.(%s)$" % "|".join(x[1:] for x in MEDIA_EXTENSIONS)
-		self.filelist = YampFileList(startingDir, matchingPattern=pattern, useServiceRef=True, enableWrapAround=True, additionalExtensions=PLAYLISTSERVICES)
+		self.filelist = YampFileList(startingDir, matchingPattern=pattern, useServiceRef=True, enableWrapAround=True, additionalExtensions=PLAYLISTSERVICES, showServers=True)
 		self["filelist"] = self.filelist
 		self.dblist = YampDatabaseList()
 		self["dblist"] = self.dblist
@@ -177,6 +182,7 @@ class YampScreenV33(YampLcdText, Screen, YampClock, InfoBarBase, InfoBarSeek, In
 		self["songInfoBg"] = Boolean(True)
 		self["videoSize"] = Label("")  # next to the video preview
 		self["session.CurrentService"] = Boolean(False)
+		self["Song"] = YampSongPosition(self)
 		self["karaoke"] = Boolean(False)
 		self["karaokeBig"] = Boolean(False)
 		self["bitRate"] = Label("")
@@ -208,6 +214,15 @@ class YampScreenV33(YampLcdText, Screen, YampClock, InfoBarBase, InfoBarSeek, In
 		self.startupTimer.callback.append(self.startupChecks)
 		self.blankVideoTimer = eTimer()
 		self.blankVideoTimer.callback.append(self.stopBlankVideo)
+		self.cueTimer = eTimer()  # end of a title of a cue sheet
+		self.cueTimer.callback.append(self.cueEnd)
+		self.cueSeekTimer = eTimer()
+		self.cueSeekTimer.callback.append(self.checkCueSeek)
+		self.cueTrack = None  # the running title if it is from a cue sheet
+		self.cueSeekChecks = 0  # > 0: waiting for the jump to its start
+		self.isCueEnd = False  # its end was reached, the file goes on
+		self.isEndReached = False  # the end of the file
+		self.hasStreamCover = False
 		self.fanartDlTimer = eTimer()
 		self.fanartDlTimer.callback.append(self.fanartDlOk)
 		self.fanartDisplayTimer = eTimer()
@@ -321,6 +336,7 @@ class YampScreenV33(YampLcdText, Screen, YampClock, InfoBarBase, InfoBarSeek, In
 		self.stoppedChecks = 0  # checkEOF: playback position without change
 		self.positionMoves = False  # some images always report the same position for audio files
 		self.useClock = False  # then the own clock is used
+		self.streamStarts = (0,)  # GStreamer can count from 0 again after a jump or a pause in a stream
 		self.clockPosition = 0  # own playing time in 1/90000 seconds up to clockStart
 		self.clockStart = 0  # monotonic() of the last start, 0 = stopped
 		self.playlistLoaded = False
@@ -371,10 +387,12 @@ class YampScreenV33(YampLcdText, Screen, YampClock, InfoBarBase, InfoBarSeek, In
 		self["playLenRem"] = Label("00:00:00")
 		self.__event_tracker = ServiceEventTracker(screen=self, eventmap={
 				iPlayableService.evUpdatedInfo: self.__evUpdatedInfo,
+				iPlayableService.evUpdateTags: self.__evUpdateTags,
 				iPlayableService.evVideoSizeChanged: self.updateVideoSize,
 				iPlayableService.evUser + 10: self.__evAudioDecodeError,
 				iPlayableService.evUser + 11: self.__evVideoDecodeError,
 				iPlayableService.evUser + 12: self.__evPluginError,
+				getattr(iPlayableService, "evUpdateIDv3Cover", iPlayableService.evUser + 13): self.streamCoverLoaded,
 			})
 		try:
 			with open(join(yampDir, "NoTitlecase.txt"), encoding="utf-8") as f:
@@ -586,6 +604,8 @@ class YampScreenV33(YampLcdText, Screen, YampClock, InfoBarBase, InfoBarSeek, In
 			if not self.screenSaverActive and not self.isVideoFullScreen:
 				self.resetScreenSaverTimer()
 				if self.currList == "filelist":
+					if self.isFromServer():
+						return
 					if self.filelist.canDescent():
 						self.showDatabaseScreen()
 					else:
@@ -614,9 +634,15 @@ class YampScreenV33(YampLcdText, Screen, YampClock, InfoBarBase, InfoBarSeek, In
 				else:
 					self.saveCover(splitext(self.infoPath)[0], _("Cover saved"), _("Saving cover failed"))
 
+	def isFromServer(self):  # the addresses of a media server can change
+		isRemote = streams.isRemote(self.filelist.getFilename())
+		if isRemote:
+			self.session.open(MessageBox, _("Titles of media servers cannot be added to the database"), type=MessageBox.TYPE_INFO, timeout=5)
+		return isRemote
+
 	def saveCover(self, destination, msgSaved, msgFailed):
 		src = self["coverArt"].getFileName()
-		if src and isfile(src) and isfile(self.infoPath) and self.pixNumCover % COVERS_NO:  # not the picture for "no cover"
+		if src and isfile(src) and isfile(getSongFile(self.infoPath)) and self.pixNumCover % COVERS_NO:  # not the picture for "no cover"
 			try:
 				copyfile(src, destination + splitext(src)[1])
 				self.session.open(MessageBox, msgSaved, type=MessageBox.TYPE_INFO, timeout=2)
@@ -681,6 +707,8 @@ class YampScreenV33(YampLcdText, Screen, YampClock, InfoBarBase, InfoBarSeek, In
 		self.yellowLongActive = True
 		if not self.screenSaverActive and not self.isVideoFullScreen:
 			if self.currList == "filelist":
+				if self.isFromServer():
+					return
 				if self.filelist.canDescent():
 					self.showDatabaseScreen(recursive=True)
 				else:
@@ -780,7 +808,9 @@ class YampScreenV33(YampLcdText, Screen, YampClock, InfoBarBase, InfoBarSeek, In
 			if self.currList == 'dblist' and self.dblist.mode > MENULIST:
 				self.exitYamp = False
 			if self.currList == 'filelist':
-				if self.filelist.canDescent():
+				if self.filelist.isServerFolder():
+					self.exitYamp = False
+				elif self.filelist.canDescent():
 					try:
 						strConfigPath = config.plugins.yampmusicplayer.musicFilePath.value
 						strPath = self.filelist.getSelection()[0] or ""
@@ -822,7 +852,7 @@ class YampScreenV33(YampLcdText, Screen, YampClock, InfoBarBase, InfoBarSeek, In
 		else:
 			if self.playlistLoaded:  # immediate exit before Yamp was fully loaded: keep the saved playlist
 				self.saveLastPlaylist()
-			if config.plugins.yampmusicplayer.saveLastFilebrowserPath.value:
+			if config.plugins.yampmusicplayer.saveLastFilebrowserPath.value and not self.filelist.isServerFolder():
 				try:
 					config.plugins.yampmusicplayer.musicFilePath.value = self["filelist"].getCurrentDirectory()
 				except Exception:
@@ -857,11 +887,12 @@ class YampScreenV33(YampLcdText, Screen, YampClock, InfoBarBase, InfoBarSeek, In
 
 	def cleanup(self):
 		self.isClosed = True  # answers from the internet can still arrive
-		for name in ("screenSaverTimer", "coverScrollTimer", "scrollTimer", "artistChoiceTimer", "nextSlideTimer", "screenSaverManTimer", "eofbugTimer", "gapTimer", "startupTimer", "blankVideoTimer", "fanartDlTimer", "fanartDisplayTimer", "karaokeTimer", "karaokeMaxtimeTimer"):
+		self.filelist.closeServers()
+		for name in ("screenSaverTimer", "coverScrollTimer", "scrollTimer", "artistChoiceTimer", "nextSlideTimer", "screenSaverManTimer", "eofbugTimer", "gapTimer", "startupTimer", "blankVideoTimer", "cueTimer", "cueSeekTimer", "fanartDlTimer", "fanartDisplayTimer", "karaokeTimer", "karaokeMaxtimeTimer"):
 			getattr(self, name).stop()
 			delattr(self, name)
 		for file in listdir('/tmp/'):
-			if file.startswith('.coverart') or file == '.cover' or file == '.id3coverart':
+			if file.startswith('.coverart') or file == '.cover' or join("/tmp", file) == COVER_STREAM:
 				remove(join('/tmp/', file))
 
 	def makeNextSongDisplay(self):
@@ -896,7 +927,12 @@ class YampScreenV33(YampLcdText, Screen, YampClock, InfoBarBase, InfoBarSeek, In
 		actPath = self.getPlayingPath()
 		if not actPath:
 			return
-		if self.currPath != actPath:
+		hasNewTags = streams.isRemote(actPath) and self.readStreamTags(actPath)
+		if self.currPath == actPath:
+			if hasNewTags:  # next song of a radio station
+				self.updateMusicInformation(actPath, isChanged=True)
+				self.buildNewLyricsKaraoke()
+		else:
 			# for 'next song'
 			self.updateNextSong()
 			self.fanartDisplayStop()
@@ -911,6 +947,26 @@ class YampScreenV33(YampLcdText, Screen, YampClock, InfoBarBase, InfoBarSeek, In
 				self.buildNewLyricsKaraoke()
 			except Exception as e:
 				LOG('YampScreen: __evUpdatedInfo new Song: buildNewLyrics: EXCEPT' + str(e), 'err')
+
+	def __evUpdateTags(self):  # next song of a radio station
+		path = self.getPlayingPath()
+		if streams.isRemote(path) and path == self.currPath:
+			self.__evUpdatedInfo()
+
+	def readStreamTags(self, path):
+		service = self.session.nav.getCurrentService()
+		info = service.info() if service else None
+		if info is None:
+			return False
+		tags = {"title": iServiceInformation.sTagTitle, "artist": iServiceInformation.sTagArtist, "album": iServiceInformation.sTagAlbum, "genre": iServiceInformation.sTagGenre, "date": iServiceInformation.sTagDate}
+		return streams.update(path, not self.getServicePosition()[0], **{name: info.getInfoString(tag) or "" for name, tag in tags.items()})
+
+	def streamCoverLoaded(self):  # Enigma2 has saved the picture of the running title in COVER_STREAM
+		self.hasStreamCover = True
+		if self.infoPath and streams.isRemote(self.infoPath) and self.infoPath == self.getPlayingPath():
+			filename = self.searchCoverID3(self.infoPath, self.getCoverPrioList())
+			if filename:
+				self.coverChanged(filename)
 
 	def buildNewLyricsKaraoke(self):
 		foundPrio = LYRICSS_NO
@@ -1099,8 +1155,8 @@ class YampScreenV33(YampLcdText, Screen, YampClock, InfoBarBase, InfoBarSeek, In
 		if self.currList == "filelist":
 			if self.filelist.canDescent():
 				self.currFilePath = self.filelist.getSelection()[0]
-				self.setLeftContentTitle()
 				self.filelist.descent()
+				self.setLeftContentTitle()
 				self.updateLCDInfo()
 			else:
 				self.addFile()
@@ -1214,7 +1270,10 @@ class YampScreenV33(YampLcdText, Screen, YampClock, InfoBarBase, InfoBarSeek, In
 		seekable = self.getSeek()
 		if length > 0 and seekable is not None:
 			newPos = int(max(0, min(pos + pts, max(pos, length - 5 * 90000))))  # not over the end, 5 seconds before it
-			seekable.seekTo(newPos)
+			self.cueTimer.stop()
+			if streams.isRemote(self.getPlayingPath()):
+				self.streamStarts = (0, self.streamStarts[-1], newPos)
+			seekable.seekTo(newPos + (self.cueTrack.start if self.cueTrack else 0))
 			self.setClock(newPos, run=self.playerState == STATE_PLAY)
 			self.playPosition = -1
 
@@ -1421,7 +1480,7 @@ class YampScreenV33(YampLcdText, Screen, YampClock, InfoBarBase, InfoBarSeek, In
 	def setLeftContentTitle(self):
 		if self.leftContent == "filelist":
 			layoutFileList = config.plugins.yampmusicplayer.fileListTitleLayout.value
-			currFilePath = self.currFilePath or ""
+			currFilePath = self.filelist.getDirectoryName() if streams.isFolder(self.currFilePath) else self.currFilePath or ""
 			if layoutFileList == 'titleOnly':
 				self["leftContentTitle"].setText(_("M u s i c  F i l e s"))
 			elif layoutFileList == 'pathOnly':
@@ -1599,19 +1658,62 @@ class YampScreenV33(YampLcdText, Screen, YampClock, InfoBarBase, InfoBarSeek, In
 			self.playlistChanged()
 
 	def addAllFiles(self):
-		for x in self.filelist.getFileList():
-			if x[0][0] and not x[0][1] and not x[0][0].getPath().lower().endswith(PLAYLIST_EXTENSIONS):  # don't copy playlists
-				self.addService(x[0][0])
+		refs = [x[0][0] for x in self.filelist.getFileList() if x[0][0] and not x[0][1]]
+		for ref in self.splitAlbums([x for x in refs if x.getPath().lower().endswith(".cue") or not x.getPath().lower().endswith(PLAYLIST_EXTENSIONS)]):  # don't copy playlists
+			self.addService(ref)
 
 	def findTitles(self, path, recursive):
-		extensions = [x for x in MEDIA_EXTENSIONS if x not in PLAYLIST_EXTENSIONS]
-		return YampFileList.findFiles(path, extensions, recursive)
+		extensions = [x for x in MEDIA_EXTENSIONS if x == ".cue" or x not in PLAYLIST_EXTENSIONS]
+		return self.splitAlbums(list(YampFileList.findFiles(path, extensions, recursive, additionalExtensions="4098:cue")))
+
+	def splitAlbums(self, refs):  # an audio file with a cue sheet is replaced by its titles
+		sheets = {}  # audio file: its titles
+		for sheetPath in [x.getPath() for x in refs if x.getPath().lower().endswith(".cue")]:
+			tracks = {}
+			for trackPath in cueSheets.getTrackPaths(sheetPath):
+				tracks.setdefault(getSongFile(trackPath), []).append(trackPath)
+			sheets = tracks | sheets
+		for ref in refs:
+			filename = ref.getPath()
+			if len(sheets.get(filename, ())) > 1:
+				for trackPath in sheets[filename]:
+					yield eServiceReference(4097, 0, trackPath)
+			elif not filename.lower().endswith(".cue"):
+				yield ref
+
+	def loadServerTitles(self, path, recursive, insert=False, play=False):
+		if path != SERVERS:
+			self["leftContentTitle"].setText(_("Please wait..."))
+			self.filelist.getMediaServers().loadTitles(path, recursive, boundFunction(self.serverTitlesLoaded, insert, play))
+
+	def serverTitlesLoaded(self, insert, play, titles, error):
+		if not self.__dict__ or getattr(self, "isClosed", False):  # openATV empties a closed screen, OpenViX does not
+			return
+		self.setLeftContentTitle()
+		for index, (path, name) in enumerate(titles, self.playlist.getPlayingIndex() + 1):
+			ref = self.filelist.getRemoteRef(path, name)
+			if insert:
+				self.insertService(index, ref)
+			else:
+				self.addService(ref)
+		if titles:
+			self.playlistChanged()
+			if play:
+				self.nextEntry()
+		else:
+			self.session.open(MessageBox, error or _("nothing found"), type=MessageBox.TYPE_INFO, timeout=5)
 
 	def addDir(self, path, recursive=True):
+		if streams.isFolder(path):
+			self.loadServerTitles(path, recursive)
+			return
 		for ref in self.findTitles(path, recursive):
 			self.addService(ref)
 
 	def insertDir(self, path, recursive=False):
+		if streams.isFolder(path):
+			self.loadServerTitles(path, recursive, insert=True, play=True)
+			return
 		for index, ref in enumerate(self.findTitles(path, recursive), self.playlist.getPlayingIndex() + 1):
 			self.insertService(index, ref)
 
@@ -1623,8 +1725,9 @@ class YampScreenV33(YampLcdText, Screen, YampClock, InfoBarBase, InfoBarSeek, In
 		return [x.ref for x in plist or []]
 
 	def addExtPlaylist(self, filename):
+		add = self.addService if filename.lower().endswith(".cue") else self.playlist.addService  # No layout change for playlists
 		for ref in self.readExtPlaylist(filename):
-			self.playlist.addService(ref)  # No layout change for playlists
+			add(ref)
 		self.playlistChanged()
 
 	def insertFile(self):
@@ -1636,8 +1739,9 @@ class YampScreenV33(YampLcdText, Screen, YampClock, InfoBarBase, InfoBarSeek, In
 			self.insertService(index, self.filelist.getServiceRef())
 
 	def insertExtPlaylist(self, filename):
+		insert = self.insertService if filename.lower().endswith(".cue") else self.playlist.insertService
 		for index, ref in enumerate(self.readExtPlaylist(filename), self.playlist.getPlayingIndex() + 1):
-			self.playlist.insertService(index, ref)
+			insert(index, ref)
 
 	# selected entry of the database list, for categories (artist, album ...) all their titles
 	def addDatabaseEntry(self, insert=False):
@@ -1673,17 +1777,20 @@ class YampScreenV33(YampLcdText, Screen, YampClock, InfoBarBase, InfoBarSeek, In
 
 	def applyLayout(self, sref, title, artist):
 		path = sref.getPath()
-		if config.plugins.yampmusicplayer.playlistLayout.value.startswith("fn"):
+		layout = config.plugins.yampmusicplayer.playlistLayout.value
+		if layout.startswith("fn") and not isLocalFile(path):  # they have no useful file name
+			layout = "tit"
+		if layout.startswith("fn"):
 			path = basename(path)
-			if config.plugins.yampmusicplayer.playlistLayout.value == "fn":
+			if layout == "fn":
 				path = splitext(path)[0]
 			sref.setName(path)
-		elif config.plugins.yampmusicplayer.playlistLayout.value.startswith("tit"):
+		elif layout.startswith("tit"):
 			if not title or not artist:
 				title, album, genre, artist, albumartist, date, length, tracknr, strBitrate = readID3Infos(path)
-			if config.plugins.yampmusicplayer.playlistLayout.value == "tit":
+			if layout == "tit":
 				name = title
-			elif config.plugins.yampmusicplayer.playlistLayout.value == "titart":
+			elif layout == "titart":
 				name = title + " - " + artist
 			else:
 				name = artist + " - " + title
@@ -2005,7 +2112,11 @@ class YampScreenV33(YampLcdText, Screen, YampClock, InfoBarBase, InfoBarSeek, In
 		if self.seekstate == self.SEEK_STATE_PAUSE:
 			self.playlist.pauseService()
 			self.playerState = STATE_PAUSE
-			self.setClock(self.getClock(), run=False)
+			if streams.isRemote(self.getPlayingPath()) and self.positionMoves and self.playPosition > 0:  # continues with a jump
+				self.streamStarts = (0, self.streamStarts[-1], self.playPosition)
+				self.setClock(self.playPosition, run=False)
+			else:
+				self.setClock(self.getClock(), run=False)
 		elif self.seekstate == self.SEEK_STATE_PLAY:
 			self.playlist.playService()
 			self.playerState = STATE_PLAY
@@ -2020,6 +2131,7 @@ class YampScreenV33(YampLcdText, Screen, YampClock, InfoBarBase, InfoBarSeek, In
 
 	def doEofInternal(self, playing):
 		if playing and self.playerState != STATE_STOP:
+			self.isEndReached = True
 			self.nextEntry()
 		else:
 			self.hideScreenSaver()
@@ -2038,7 +2150,9 @@ class YampScreenV33(YampLcdText, Screen, YampClock, InfoBarBase, InfoBarSeek, In
 		self.updateLCDInfo()
 
 	def checkIsVideo(self, filepath):
-		return splitext(filepath)[1].lower() not in AUDIO_EXTENSIONS
+		if streams.isRemote(filepath):
+			return streams.isVideo(filepath)
+		return not cueSheets.isTrack(filepath) and splitext(filepath)[1].lower() not in AUDIO_EXTENSIONS
 
 	def insertBlankVideo(self, index):  # index: the title played after it
 		self.blankVideoInserted = index
@@ -2097,21 +2211,97 @@ class YampScreenV33(YampLcdText, Screen, YampClock, InfoBarBase, InfoBarSeek, In
 		self.blankVideoTimer.stop()
 		self.blankVideoInserted = -1
 		newRef = self.playlist.getServiceRefList()[index]
-		currentRef = self.session.nav.getCurrentlyPlayingServiceReference()
-		if currentRef is not None and currentRef == newRef:  # would not start again
-			self.session.nav.stopService()
+		path = newRef.getPath()
+		if streams.isPlaylist(path) and path not in streams.addresses:
+			self.loadStreamAddress(index, path)
+			return
+		track = cueSheets.getTrack(path)
+		if track or path in streams.addresses:
+			newRef = eServiceReference(newRef.type, 0, track.filename if track else streams.addresses[path])
+		isSameFile = bool(track and self.cueTrack and track.filename == self.cueTrack.filename and self.playerState < STATE_STOP and not self.isEndReached)
+		isFollowing = isSameFile and self.isCueEnd and track.start == self.cueTrack.end  # goes on without a gap
+		self.stopCueTimers()
+		self.cueTrack = track
+		self.isEndReached = False
 		self.playlist.setCurrentPlaying(index)
-		self.session.nav.playService(newRef)
+		if not isSameFile:
+			currentRef = self.session.nav.getCurrentlyPlayingServiceReference()
+			if currentRef is not None and currentRef == newRef:  # would not start again
+				self.session.nav.stopService()
+			self.hasStreamCover = False
+			self.session.nav.playService(newRef)
 		self.setSeekState(self.SEEK_STATE_PLAY)
 		self.playerState = STATE_PLAY
 		self.playlist.playService()
-		self.currentIsVideo = self.checkIsVideo(newRef.getPath())
+		self.currentIsVideo = self.checkIsVideo(path)
 		self.calcRemainPlaylist()
 		self.playPosition = -1
 		self.stoppedChecks = 0
 		self.positionMoves = self.useClock = False
+		self.streamStarts = (0,)
 		self.setClock(0)
 		self.eofbugTimer.start(1000)
+		if track and not isFollowing and (track.start or isSameFile):
+			self.startCueSeek()
+		if isSameFile:
+			self.__evUpdatedInfo()  # there is no event without a new service
+
+	def loadStreamAddress(self, index, path):  # an entry of the playlist can be a playlist in the internet too
+		self.stopEntry(showTv=False)
+		self.playlist.setCurrentPlaying(index)
+		self.playlist.updateList()
+		loadUrl(self, path, callback=boundFunction(self.streamAddressLoaded, path), fail=boundFunction(self.streamAddressFailed, path))
+
+	def streamAddressLoaded(self, path, response):
+		if self.getPlayingPath() == path and self.playerState == STATE_STOP:
+			if streams.readAddress(path, response.text):
+				self.changeEntry(self.playlist.getPlayingIndex())
+			else:
+				self.streamAddressFailed(path, "")
+
+	def streamAddressFailed(self, path, errMsg):
+		if self.getPlayingPath() == path and self.playerState == STATE_STOP:
+			self.showTVservice()
+			self.session.open(MessageBox, "\n\n".join(x for x in (_("The stream cannot be played"), errMsg) if x), type=MessageBox.TYPE_INFO, timeout=10)
+
+# Titles of a cue sheet: a part of an audio file
+	def stopCueTimers(self):
+		self.cueTimer.stop()
+		self.cueSeekTimer.stop()
+		self.isCueEnd = False
+		self.cueSeekChecks = 0
+
+	def startCueSeek(self):
+		self.seekToCueStart()
+		self.cueSeekChecks = 1
+		self.cueSeekTimer.start(200)
+
+	def seekToCueStart(self):
+		service = self.session.nav.getCurrentService()
+		seek = service.seek() if service else None
+		if seek:
+			seek.seekTo(self.cueTrack.start)
+
+	def checkCueSeek(self):  # some images ignore a jump right after the start
+		length, position = self.getFilePosition()
+		if self.cueTrack is None or abs(position - self.cueTrack.start) < 3 * 90000 or self.cueSeekChecks >= 25:
+			self.cueSeekTimer.stop()
+			self.cueSeekChecks = 0
+			self.playPosition = -1
+			self.setClock(0, run=self.playerState == STATE_PLAY)
+		else:
+			if (length or position) and self.cueSeekChecks in (5, 13):
+				self.seekToCueStart()
+			self.cueSeekChecks += 1
+
+	def cueEnd(self):  # checkEOF() starts the timer again after a pause
+		length, position = self.getSeekData()
+		if self.cueTrack and length and self.playerState == STATE_PLAY:
+			if length - position > 9000:
+				self.cueTimer.start((length - position) // 90, True)
+			else:
+				self.isCueEnd = True
+				self.nextEntry()
 
 	def showCompleteScreen(self):
 		self["title"].show()
@@ -2194,7 +2384,9 @@ class YampScreenV33(YampLcdText, Screen, YampClock, InfoBarBase, InfoBarSeek, In
 			self.session.nav.playService(self.myOldService)
 			self.showHideVideoPreview(self.TvStart or self.Tv)  # showtvservice
 
-	def stopEntry(self):
+	def stopEntry(self, showTv=True):
+		self.stopCueTimers()
+		self.cueTrack = None
 		self.blankVideoTimer.stop()
 		self.blankVideoInserted = -1
 		self.eofbugTimer.stop()
@@ -2205,7 +2397,8 @@ class YampScreenV33(YampLcdText, Screen, YampClock, InfoBarBase, InfoBarSeek, In
 		self.playedSec = 0
 		self.hideScreenSaver()
 		self.showYampScreenHideVideo()
-		self.showTVservice()  # stopentry
+		if showTv:
+			self.showTVservice()  # stopentry
 
 	def clearPlaylist(self):
 		if len(self.playlist) > 0:
@@ -2237,11 +2430,17 @@ class YampScreenV33(YampLcdText, Screen, YampClock, InfoBarBase, InfoBarSeek, In
 				if self.useClock:
 					position = min(self.getClock(), length) if length else self.getClock()
 				ended = self.getClock() > length + 3 * 90000 if length else self.stoppedChecks >= 10
+			if not length and streams.isRemote(self.currPath):
+				ended = False  # radio, it can also wait for the network
 			if config.plugins.yampmusicplayer.showPlayListLen.value:
 				self.playedSec = position // 90000
 				self.calcRemainPlaylistCyclic()
 			if ended:
+				self.isEndReached = True
 				self.nextEntry()
+			elif self.cueTrack and self.cueTrack.end:
+				if length - position < 135000:
+					self.cueTimer.start(max(1, (length - position) // 90), True)
 			elif not self.stoppedChecks or self.useClock:
 				if length and config.plugins.yampmusicplayer.gapCorrection.value and length - position <= 945000 and not self.gapTimer.isActive():  # 90,000 = 1 second; check the last 10.5 seconds
 					self.gapTimer.start(100)
@@ -2266,6 +2465,16 @@ class YampScreenV33(YampLcdText, Screen, YampClock, InfoBarBase, InfoBarSeek, In
 		return (length, position)
 
 	def getServicePosition(self):
+		length, position = self.getFilePosition()
+		if self.cueTrack and (length or position):
+			if self.cueSeekChecks:  # not there yet
+				length = position = 0
+			else:
+				length = max(0, (self.cueTrack.end or length) - self.cueTrack.start)
+				position = max(0, position - self.cueTrack.start)
+		return (length, position)
+
+	def getFilePosition(self):
 		service = self.session.nav.getCurrentService()
 		seek = service.seek() if service is not None else None
 		if seek is None:
@@ -2274,7 +2483,11 @@ class YampScreenV33(YampLcdText, Screen, YampClock, InfoBarBase, InfoBarSeek, In
 		playPosition = seek.getPlayPosition()
 		if playLength[0] or playPosition[0]:
 			return (0, 0)
-		return (playLength[1], playPosition[1])
+		position = playPosition[1]
+		if len(self.streamStarts) > 1:
+			clock = self.getClock()
+			position = min((position + x for x in self.streamStarts), key=lambda x: abs(x - clock))
+		return (playLength[1], position)
 
 # Yamp Screen Saver
 	def initScreenSaver(self, artist=''):
@@ -2618,12 +2831,16 @@ class YampScreenV33(YampLcdText, Screen, YampClock, InfoBarBase, InfoBarSeek, In
 			menu.append((_("Save Playlist e2pls"), "saveplayliste2pls"))
 			menu.append((_("Save Playlist m3u"), "saveplaylistm3u"))
 			menu.append((_("Save Playlist e2pls + m3u"), "saveplaylistboth"))
-			menu.append((_("Search path/filename of current title"), "searchfilename"))
+			if self.playlist.getSelection() and not streams.isRemote(self.playlist.getSelection().getPath()):
+				menu.append((_("Search path/filename of current title"), "searchfilename"))
 		elif self.currList == "filelist":
-			menu.append((_("Search path"), "searchfilelist1"))  # paths
-			menu.append((_("Search filename"), "searchfilelist2"))  # filenames
+			if not self.filelist.isServerFolder():
+				menu.append((_("Search path"), "searchfilelist1"))  # paths
+				menu.append((_("Search filename"), "searchfilelist2"))  # filenames
+			elif self.filelist.getCurrentDirectory() != SERVERS:
+				menu.append((_("Search titles"), "searchfilelist2"))
 			if self.filelist.getFilename() is not None:
-				if self.filelist.getFilename().lower().endswith(PLAYLIST_EXTENSIONS):
+				if self.filelist.getFilename().lower().endswith(PLAYLIST_EXTENSIONS) and not self.filelist.getFilename().lower().endswith(".cue"):
 					menu.append((_("Delete playlist"), "deleteplaylist"))
 		else:  # database list
 			if self.dblist.mode == MENULIST:
@@ -2727,7 +2944,7 @@ class YampScreenV33(YampLcdText, Screen, YampClock, InfoBarBase, InfoBarSeek, In
 
 	def getPlaylistFile(self):
 		sel = self.playlist.getSelection()
-		songpath = sel.getPath() if sel else ""
+		songpath = cueSheets.getSheetPath(sel.getPath()) if sel else ""
 		if not songpath:
 			return
 		if not isfile(songpath):
@@ -2853,7 +3070,7 @@ class YampScreenV33(YampLcdText, Screen, YampClock, InfoBarBase, InfoBarSeek, In
 		self.session.open(MessageBox, msg, type=MessageBox.TYPE_ERROR, timeout=30)
 # -------------------- Update methods for title info and cover
 
-	def updateMusicInformation(self, path="", clear=False, current=True, isAlbum=False):
+	def updateMusicInformation(self, path="", clear=False, current=True, isAlbum=False, isChanged=False):
 		title, album, genre, artist, albumartist, date, length, tracknr, strBitrate = readID3Infos(path)
 		if current:
 			self.currTitle = title
@@ -2872,7 +3089,7 @@ class YampScreenV33(YampLcdText, Screen, YampClock, InfoBarBase, InfoBarSeek, In
 		self.updateSingleMusicInformation("genre", genre)
 		self.updateSingleMusicInformation("bitRate", strBitrate)
 		self.updatePlaylistInfo()
-		newCover = path != self.infoPath
+		newCover = isChanged or path != self.infoPath
 		self.infoPath = path
 		if current:
 			self.previousIsVideo = self.currentIsVideo
@@ -2888,7 +3105,8 @@ class YampScreenV33(YampLcdText, Screen, YampClock, InfoBarBase, InfoBarSeek, In
 			self.updateLCDText(album, 3)
 		if current and not clear and not self.currentIsVideo and artist != 'n/a' and config.plugins.yampmusicplayer.screenSaverMode.value in ("artwork", "artworkCustom"):
 			self.initScreenSaver(artist)
-			self.getArtistPics(artist)
+			if not streams.isRemote(path):  # only for the artists of the database
+				self.getArtistPics(artist)
 
 	def updateSingleMusicInformation(self, name, info):
 		info = info.replace('n/a', self.infoBarNaReplace)
@@ -2931,7 +3149,7 @@ class YampScreenV33(YampLcdText, Screen, YampClock, InfoBarBase, InfoBarSeek, In
 
 	def saveCoverAuto(self, srcpath):
 		mode = config.plugins.yampmusicplayer.saveCover.value
-		if mode == '0' or not srcpath or not isfile(self.infoPath):
+		if mode == '0' or not srcpath or not isfile(getSongFile(self.infoPath)):
 			return
 		ext = splitext(srcpath)[1]
 		directory = dirname(self.infoPath)
@@ -2956,12 +3174,7 @@ class YampScreenV33(YampLcdText, Screen, YampClock, InfoBarBase, InfoBarSeek, In
 		if self.playerState == STATE_STOP and artist == album == title == path == "":
 			self.coverChanged("")
 			return
-		prioList = [config.plugins.yampmusicplayer.prioCover1.value,
-			config.plugins.yampmusicplayer.prioCover2.value,
-			config.plugins.yampmusicplayer.prioCover3.value,
-			config.plugins.yampmusicplayer.prioCover4.value,
-			config.plugins.yampmusicplayer.prioCover5.value
-			]
+		prioList = self.getCoverPrioList()
 		LOG('YampScreen: UpdateCover prioList: %s' % (prioList), 'spe')
 		filename = self.searchCoverID3(path, prioList)
 		filename = self.searchCoverDirectory(path, filename, prioList)
@@ -2969,9 +3182,14 @@ class YampScreenV33(YampLcdText, Screen, YampClock, InfoBarBase, InfoBarSeek, In
 		self.coverChanged(filename)
 		self.searchCoverOnline(artist, album, title, prioList)
 
+	def getCoverPrioList(self):
+		settings = config.plugins.yampmusicplayer
+		return [x.value for x in (settings.prioCover1, settings.prioCover2, settings.prioCover3, settings.prioCover4, settings.prioCover5)]
+
 	# Search cover at deezer.com and apple.com
 	def searchCoverOnline(self, artist, album, title, prioList):
 		if not artist or artist == "n/a" or self.checkIsVideo(self.infoPath) and not config.plugins.yampmusicplayer.searchGoogleCoverVideo.value:
+			self.askServerCover(self.requestNum)
 			return
 		sources = {}
 		for prio, value in enumerate(prioList, 1):
@@ -2994,6 +3212,34 @@ class YampScreenV33(YampLcdText, Screen, YampClock, InfoBarBase, InfoBarSeek, In
 					params["country"] = country
 			callback = boundFunction(self.coverSourceFound, artist, requestNum, searches)
 			loadUrl(self, url, params=params, callback=callback, fail=boundFunction(self.coverSourceFailed, artist, requestNum, searches))
+
+		else:
+			self.askServerCover(requestNum)
+
+	def askServerCover(self, requestNum):  # last chance, some servers send the same symbol for every title
+		url = streams.getCover(self.infoPath)
+		if url and self.coverFoundPrio == COVERS_NO:
+			loadUrl(self, url, callback=boundFunction(self.serverCoverLoaded, requestNum))
+
+	def serverCoverLoaded(self, requestNum, response):
+		if self.requestNum == requestNum and self.coverFoundPrio == COVERS_NO:
+			filename = self.savePicture(response.content, "server", self.infoPath)
+			if filename:
+				self.pixNumCover = COVERS_ALB
+				self.coverChanged(filename)
+
+	def savePicture(self, data, name, path):  # "": broken picture
+		filename = f"/tmp/.coverart{name}{self.coverIndex}.jpg"
+		try:
+			with Image.open(BytesIO(data)) as img:
+				img.draft("RGB", (600, 450))  # large pictures need less memory and time
+				img.thumbnail((600, 450), Image.LANCZOS)
+				img.convert("RGB").save(filename, format="jpeg", quality=85)
+			self.coverIndex = (self.coverIndex + 1) % COVER_MAXINDEX
+		except Exception as e:  # Pillow has many different ones for broken pictures
+			LOG(f"YampScreen: savePicture: {path}: {e}", "err")
+			filename = ""
+		return filename
 
 	def getCoverEntries(self, source, kind, data):  # address of the picture, artist, album or title
 		if source == "deezer":
@@ -3029,7 +3275,7 @@ class YampScreenV33(YampLcdText, Screen, YampClock, InfoBarBase, InfoBarSeek, In
 			self.askCoverSource(artist, requestNum, [x for x in searches if x[1] != source])
 
 	def coverDownloadFinished(self, filename, prio, requestNum, number, result):
-		if self.requestNum == requestNum:
+		if self.requestNum == requestNum and prio <= self.coverFoundPrio:
 			self.pixNumCover = number
 			self.coverFoundPrio = prio
 			self.coverChanged(filename)
@@ -3040,9 +3286,16 @@ class YampScreenV33(YampLcdText, Screen, YampClock, InfoBarBase, InfoBarSeek, In
 			return filename
 		pictures = []  # type 3 is the front cover
 		number = COVERS_NO
-		ext = splitext(path)[1].lower()
+		ext = getSongExtension(path)
+		isRemote = streams.isRemote(path)
+		path = getSongFile(path)
 		try:
-			if ext == ".mp3":
+			if isRemote:
+				number = {".flac": COVERS_FLAC, ".m4a": COVERS_M4A, ".mp4": COVERS_MP4, ".ogg": COVERS_OGG}.get(ext, COVERS_MP3)
+				if self.hasStreamCover and self.infoPath == self.getPlayingPath():
+					with open(COVER_STREAM, "rb") as f:
+						pictures = [(3, f.read())]
+			elif ext == ".mp3":
 				number = COVERS_MP3
 				pictures = [(x.type, x.data) for x in ID3(path).getall("APIC")]
 			elif ext in (".mp4", ".m4a"):
@@ -3057,23 +3310,17 @@ class YampScreenV33(YampLcdText, Screen, YampClock, InfoBarBase, InfoBarSeek, In
 		except Exception as e:  # no tag or a broken one
 			LOG(f"YampScreen: searchCoverID3: {path}: {e}", "spe")
 		for pictype, data in sorted(pictures, key=lambda x: x[0] != 3):
-			try:
-				with Image.open(BytesIO(data)) as img:
-					img.draft("RGB", (600, 450))  # large pictures need less memory and time
-					img.thumbnail((600, 450), Image.LANCZOS)
-					filename = f"/tmp/.coverartid3_{self.coverIndex}.jpg"
-					img.convert("RGB").save(filename, format="jpeg", quality=85)
-			except Exception as e:  # Pillow has many different ones for broken pictures
-				filename = ''
-				LOG(f"YampScreen: searchCoverID3: {path}: {e}", "err")
+			filename = self.savePicture(data, "id3_", path)
+			if not filename:
 				continue
-			self.coverIndex = (self.coverIndex + 1) % COVER_MAXINDEX
 			self.pixNumCover = number
 			self.coverFoundPrio = prioList.index('coverID3') + 1
 			break
 		return filename
 
 	def searchCoverDirectory(self, path, fullname, prioList):  # pictures in the directory of the title
+		if streams.isRemote(path):
+			return fullname
 		files = None
 		for source, number, prefix in (("coverDirTitle", COVERS_TITLE, "dirtitle"), ("coverAlbum", COVERS_ALB, "album"), ("coverDirAny", COVERS_DIRANY, "dirany")):
 			if source not in prioList or self.coverFoundPrio < prioList.index(source) + 1:
