@@ -41,6 +41,7 @@ class YampConfigScreenV33(Screen, ConfigListScreen):
 	def __init__(self, session, parent, videoPreviewOnPar):
 		Screen.__init__(self, session)
 		self.skin = readSkin("YampConfig.xml")
+		self.hdSkin = isHdSkin(self.skin)
 		self.parent = parent
 		self.videoPreviewOn = videoPreviewOnPar
 		dummy1, self.txtRcPvrVideo, txtBouq = readRcButtonTexts()
@@ -135,7 +136,7 @@ class YampConfigScreenV33(Screen, ConfigListScreen):
 
 	def buildConfig(self):
 		self.list = []
-		WIDTH = 130 if isHdSkin() else 151
+		WIDTH = 130 if self.hdSkin else 151
 		EMPTYLINE = "".ljust(WIDTH, " ")
 
 		# General Adjustments
@@ -458,7 +459,7 @@ class YampConfigScreenV33(Screen, ConfigListScreen):
 			elif currSelection == self.confCoverSearchP2:
 				self["help"].setText(txtCoverSearch + _("recommended = default:\nsearch for <title>.<ext>"))
 			elif currSelection == self.confCoverSearchP3:
-				self["help"].setText(txtCoverSearch + _("recommended = default:\nsearch for albumcover.<ext>"))
+				self["help"].setText(txtCoverSearch + _("recommended = default:\nsearch for albumcover, folder, cover or front.<ext>"))
 			elif currSelection == self.confCoverSearchP4:
 				self["help"].setText(txtCoverSearch + _("default: off"))
 			elif currSelection == self.confCoverSearchP5:
@@ -492,7 +493,7 @@ class YampConfigScreenV33(Screen, ConfigListScreen):
 			elif currSelection == self.confSepSS:
 				self["help"].setText(_("Options for the Screensaver"))
 			elif currSelection == self.confSSMode:
-				self["help"].setText(_("left-right:\n\n Options:\nBlank screen: black screen\n\nStandard Screensaver: pictures in Yamp subdir 'saver' are displayed\n\nCustom Screensaver (Dia-Show): pictures in Screensaver slideshow directory (adjusted in General Adjustments) are displayed\n\nArtwork as Screensaver: Pictures in artwork directory, subdir <artist>, are displayed (or subdir 'Default', if no pictures exist)\n\ndefault: Artwork"))
+				self["help"].setText(_("left-right:\n\n Options:\nBlank screen: black screen\n\nStandard Screensaver: pictures in Yamp subdir 'saver' are displayed\n\nCustom Screensaver (Dia-Show): pictures in Screensaver slideshow directory (adjusted in General Adjustments) are displayed\n\nArtwork as Screensaver: Pictures in artwork directory, subdir <artist>, are displayed (or subdir 'Default', if no pictures exist)\n\nArtwork together with the Dia-Show: pictures of the artist and of the slideshow directory take turns\n\ndefault: Artwork"))
 			elif currSelection == self.confSSBG:
 				self["help"].setText(_("left-right:\n\n On: Info-Bar is visible while screensaver is active\n\n Off: Info-Bar is not visible (screensaver-pictures only)\n\ncan be temporary changed with <Audio>-key while screensaver is active\n\ndefault: On"))
 			elif currSelection == self.confSSResetBG:

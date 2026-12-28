@@ -223,6 +223,9 @@ class YampScreenSaver(Pixmap):
 		else:
 			return ''
 
+	def getShownSlides(self):
+		return self.slideList[:self.displayIndex + 1] if self.slideList else []
+
 	def removeCurrentSlide(self):
 		if len(self.slideList) > 1:
 			try:
@@ -257,7 +260,7 @@ class YampScreenSaver(Pixmap):
 				addPath = config.plugins.yampmusicplayer.screenSaverArtworkPath.value + 'Default/'
 				if not exists(addPath):
 					addPath = yampDir + "saver/"
-			elif conf == 'custom':
+			elif conf in ('custom', 'artworkCustom'):
 				addPath = yampDir + "saver/"
 			addList = []
 			if exists(addPath):

@@ -469,17 +469,23 @@ class YampLyricsScreenV33(Screen, HelpableScreen):
 						self.parent.updateCover(artist, album, title, path)
 				except Exception as e:
 					LOG('YampLyricsScreen: setCover: from playlistselection: EXCEPT: ' + str(e), 'err')
+		self.showCover()
+
+	def showCover(self):
 		try:
 			newCoverArtFile, newPixNumCover = self.parent.getCoverArtFile()
 			actCoverArtFile = self["coverArt"].getFileName()
 			if newCoverArtFile.strip().lower() != actCoverArtFile.strip().lower():
 				self["coverArt"].showCoverArt(newCoverArtFile)
-				self["cprovider"].setPixmapNum(newPixNumCover)
 				LOG('YampLyricsScreen: setCover: setNewCover: coverArtFile: *%s*' % (newCoverArtFile), 'all')
+			self["cprovider"].setPixmapNum(newPixNumCover)
 		except Exception as e:
-			LOG('YampLyricsScreen: setCover: EXCEPT: ' + str(e), 'err')
+			LOG('YampLyricsScreen: showCover: EXCEPT: ' + str(e), 'err')
 
 	def updateInfoCyclic(self):
+		if self.parent.coverChangedLyrics:  # also when stopped, the cover from the internet comes later
+			self.parent.coverChangedLyrics = False
+			self.showCover()
 		if self.parent.playerState != STATE_PLAY:
 			return
 		self.showHideVideoPreview()
@@ -488,9 +494,6 @@ class YampLyricsScreenV33(Screen, HelpableScreen):
 		except Exception as e:
 			LOG('YampLyricsScreen: updateInfoCyclic EXCEPT: ' + str(e), 'err')
 		self.autoMove()
-		if self.parent.coverChangedLyrics:
-			self.parent.coverChangedLyrics = False
-			self.setCover()
 		if self.songtitle != self.parent.currTitle:  # new Song
 			LOG('YampLyricsScreen: updateInfoCyclic: new song: songtitle: %s  parentsongtitle: %s' % (self.songtitle, self.parent.currTitle), 'all')
 			if self.parent.currentIsVideo and not config.plugins.yampmusicplayer.showLyricsOnVideo.value:

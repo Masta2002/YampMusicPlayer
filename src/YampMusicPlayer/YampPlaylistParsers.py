@@ -21,10 +21,10 @@
 
 from os import listdir
 from os.path import join, dirname, exists
-from re import sub
+
 from enigma import eServiceReference
+
 from ServiceReference import ServiceReference
-from .myLogger import LOG
 
 
 class YampParsers:
@@ -122,20 +122,7 @@ class YampParserM3u(YampParsers):
 		file = open(filename, "w")
 		file.write('#EXTM3U\n')
 		for x in self.list:
-			try:
-				x = sub(r'^4097:', '', str(x))  # remove leading 4097:
-				x = sub(r'^(\d+:)+', '', x)  # remove all leading xyz:  xyz = 1 or more numbers
-				pos = x.rfind('-')
-				title = x[pos + 1:].strip()
-				x = x[:pos].strip()
-				pos = x.rfind(':')
-				artist = x[pos + 1:].strip()
-				x = x[:pos].strip()
-				lenght = -1
-				file.write('#EXTINF:' + str(lenght) + ',' + artist + ' - ' + title + '\n')
-			except Exception as e:
-				LOG('YampParserM3u: save: EXCEPT: %s' % (str(e)), 'err')
-			file.write(str(x) + "\n")
+			file.write(f"#EXTINF:-1,{x.ref.getName()}\n{x.ref.getPath()}\n")
 		file.close()
 		return self.OK
 

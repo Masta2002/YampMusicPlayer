@@ -21,7 +21,7 @@
 
 from os import listdir, walk
 from os.path import dirname, isdir, join, realpath
-from re import compile
+from re import compile, escape
 
 from enigma import BT_SCALE, eListboxPythonMultiContent, eServiceCenter, eServiceReference, RT_HALIGN_LEFT, RT_VALIGN_BOTTOM, RT_VALIGN_CENTER, RT_VALIGN_TOP
 
@@ -167,7 +167,7 @@ class YampFileList(MenuList):
 			files = []
 			directories = []
 		elif self.useServiceRef:
-			root = eServiceReference("2:0:1:0:0:0:0:0:0:0:" + directory)
+			root = eServiceReference(eServiceReference.idFile, eServiceReference.noFlags, directory)  # a string would be decoded, "%" in the name got lost
 			if self.additional_extensions:
 				root.setName(self.additional_extensions)
 			serviceHandler = eServiceCenter.getInstance()
@@ -290,7 +290,7 @@ class YampFileList(MenuList):
 	def search(self, choice, mode):
 		if choice is not None:
 			self.list = []
-			pattern = compile(r"(?i)^.*%s.*\.(mp2|mp3|ogg|ts|wav|m3u|pls|e2pls|mpg|vob|avi|divx|m4v|mkv|mp4|m4a|dat|flac|mov|m2ts)" % choice)
+			pattern = compile(r"(?i)^.*%s.*\.(mp2|mp3|ogg|ts|wav|m3u|pls|e2pls|mpg|vob|avi|divx|m4v|mkv|mp4|m4a|dat|flac|mov|m2ts)" % escape(choice))
 			getCurrDir = self.getCurrentDirectory()
 			self.list.append(self.FileEntryComponent(name="<" + _("Parent Directory") + ">", absolute=getCurrDir, isDir=True))
 			if getCurrDir:

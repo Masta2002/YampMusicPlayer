@@ -67,7 +67,7 @@ skinChoices = [
 	("fhd", _("Standard skin")),
 	("fhdCoffee", _("Coffee skin")),
 ]
-for ownSkin, text in (("custom", _("Custom skin (HD)")), ("fhdCustom", _("Custom Full HD skin"))):
+for ownSkin, text in (("custom", _("Custom skin")), ("fhdCustom", _("Custom skin (FHD grid)"))):
 	if exists(join(yampDir, "skins", ownSkin, "Yamp.xml")):
 		skinChoices.append((ownSkin, text))
 config.plugins.yampmusicplayer.yampSkin = ConfigSelection(default="fhd", choices=skinChoices)
@@ -132,7 +132,7 @@ coverSearchChoices = [
 		("0", _("off")),
 		("coverID3", _("search in ID3-tags (mp3, flac, m4a, mp4)")),
 		("coverDirTitle", _("search for <title>.<ext> in title-directory")),
-		("coverAlbum", _("search for albumcover.<ext> in title-directory")),
+		("coverAlbum", _("search for albumcover, folder, cover or front.<ext> in title-directory")),
 		("coverDirAny", _("search for any picture in title-directory")),
 		("coverGoogle", _("search online at deezer.com")),
 		]
@@ -189,6 +189,7 @@ config.plugins.yampmusicplayer.screenSaverMode = ConfigSelection(default="artwor
 		("standard", _("Standard Screensaver")),
 		("custom", _("Custom Screensaver (Dia-Show)")),
 		("artwork", _("Artwork as Screensaver")),
+		("artworkCustom", _("Artwork together with the Dia-Show")),
 		])
 config.plugins.yampmusicplayer.screenSaverBg = ConfigYesNo(default=True)
 config.plugins.yampmusicplayer.resetScreenSaverBg = ConfigYesNo(default=True)

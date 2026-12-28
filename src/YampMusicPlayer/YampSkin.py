@@ -39,8 +39,8 @@ OLDPATHS = (
 )
 
 
-def isHdSkin():  # own skin in the 1280x720 grid, all others use 1920x1080
-	return config.plugins.yampmusicplayer.yampSkin.value == "custom"
+def isHdSkin(skin):  # screen of an own skin in the 1280x720 grid, all others use 1920x1080
+	return bool(search(r"""<screen\b[^>]*\bresolution=["']\s*1280\b""", skin))
 
 
 def getSkinFile(name):
@@ -57,8 +57,12 @@ def readSkin(name):
 	screen = search(r"<screen\b[^>]*>", skin)
 	if screen and not name.startswith(("YampLCD", "YampLcd")) and "resolution=" not in screen.group():
 		# Own skins without the attribute. With it Enigma2 scales the screen for HD, FHD and WQHD.
-		resolution = "1280,720" if isHdSkin() and "1920" not in screen.group() else "1920,1080"
+		resolution = "1280,720" if config.plugins.yampmusicplayer.yampSkin.value == "custom" and "1920" not in screen.group() else "1920,1080"
 		skin = skin.replace("<screen", f'<screen resolution="{resolution}"', 1)
+	if name == "YampConfig.xml":  # without a height the lines of the list are not scaled
+		configList = search(r'<widget name="config"[^>]*>', skin)
+		if configList and "itemHeight" not in configList.group():
+			skin = skin.replace('<widget name="config"', f'<widget name="config" itemHeight="{28 if isHdSkin(skin) else 42}"', 1)
 	return skin
 
 
