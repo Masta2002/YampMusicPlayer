@@ -52,10 +52,6 @@ class YampHelpScreenV33(Screen):
 			return
 		with open(jsonfile, 'r') as file:
 			helpPagesDict = load(file)
-		self.HELPPAGENEWS = 3
-		self.HELPPAGEFIRSTSTEPS = 7
-		self.HELPPAGEOPERATION = 9
-		self.HELPPAGEHINTS = 13
 		self.HELPPAGENEWS = helpPagesDict["Red"]
 		self.HELPPAGEFIRSTSTEPS = helpPagesDict["Green"]
 		self.HELPPAGEOPERATION = helpPagesDict["Yellow"]

@@ -99,3 +99,24 @@ class YampListSkin:
 
 	def scaleValue(self, value, axis):
 		return int(int(value) * self.scale[axis][0] / self.scale[axis][1])
+
+
+class YampClock:  # clock and date of the skin, shown depending on the settings
+	def findClockElement(self):
+		for element in self.renderer:
+			if "Converter.ClockToText." in str(vars(element)):
+				texts = [value for attribute, value in element.skinAttributes or [] if attribute == "text"]
+				if "clockHide" in texts:
+					self.elementClock = element
+				elif "dateHide" in texts:
+					self.elementDate = element
+
+	def showHideClock(self, mode="Standard"):  # "SS": screensaver, "Video", "Standard": without clock
+		settings = config.plugins.yampmusicplayer
+		value = {"SS": settings.showClockSS.value, "Video": settings.showClockVideo.value}.get(mode, "no")
+		for element, name in ((self.elementClock, "clock"), (self.elementDate, "date")):
+			if element is not None and element.instance is not None:
+				isVisible = name in value
+				element.instance.show() if isVisible else element.instance.hide()
+				background = self[f"{name}Background"]
+				background.show() if isVisible and value.endswith("bg") else background.hide()

@@ -26,12 +26,15 @@ from enigma import eServiceReference
 
 from ServiceReference import ServiceReference
 
+from .myLogger import LOG
+from .YampCommonFunctions import readTextFile
+
 
 class YampParsers:
 	MOUNTPOINT = "/media"
 	OK = 0
 	ERROR = 3
-	REMOTE_PROTOS = ["http", "https", "udp", "rtsp", "rtp", "mmp"]
+	REMOTE_PROTOS = ("http://", "https://", "udp://", "rtsp://", "rtp://", "mms://")
 
 	def __init__(self):
 		self.list = []
@@ -40,13 +43,27 @@ class YampParsers:
 	def clear(self):
 		del self.list[:]
 
+	def readLines(self, filename):  # None: not readable
+		try:
+			return [x.strip() for x in readTextFile(filename).split("\n")]
+		except OSError:
+			return None
+
+	def writeLines(self, filename, lines):
+		try:
+			with open(filename, "w", encoding="utf-8", errors="surrogateescape") as file:
+				file.writelines(f"{x}\n" for x in lines)
+			return self.OK
+		except OSError as e:
+			LOG(f"YampParsers: {filename}: {e}", "err")
+			return self.ERROR
+
 	def addService(self, service):
 		self.list.append(service)
 
 	def getRef(self, filename, entry):
-		for proto in self.REMOTE_PROTOS:
-			if entry.startswith(proto):
-				return None  # no support for streams!
+		if not entry or entry.startswith(self.REMOTE_PROTOS):
+			return None  # no support for streams!
 		path = entry if entry[0] == "/" else join(dirname(filename), entry)
 		if not exists(path):
 			path = self.tryMountpoints(path)
@@ -63,105 +80,63 @@ class YampParsers:
 
 
 class YampParserE2pls(YampParsers):
-	def __init__(self):
-		YampParsers.__init__(self)
-
 	def open(self, filename):
 		self.clear()
-		try:
-			file = open(filename, "r")
-		except OSError:
+		lines = self.readLines(filename)
+		if lines is None:
 			return None
-		while True:
-			entry = file.readline().strip()
-			if entry == "":
-				break
-			self.addService(ServiceReference(entry))
-		file.close()
+		for entry in lines:
+			if entry:
+				self.addService(ServiceReference(entry))
 		return self.list
 
-	def save(self, filename=None):
-		if filename:
-			with open(filename, "w") as file:
-				for x in self.list:
-					file.write(str(x) + "\n")
-		return self.OK
+	def save(self, filename):
+		return self.writeLines(filename, [str(x) for x in self.list])
 
 
 class YampParserM3u(YampParsers):
-	def __init__(self):
-		YampParsers.__init__(self)
-
 	def open(self, filename):
 		self.clear()
-		try:
-			file = open(filename, "r")
-		except OSError:
+		lines = self.readLines(filename)
+		if lines is None:
 			return None
-		self.displayname = None
-		while True:
-			entry = file.readline()
-			if entry == "":
-				break
-			entry = entry.strip().replace('\\', '/')
+		displayname = ""
+		for line in lines:
+			entry = line.replace('\\', '/')
 			if entry.startswith("#EXTINF:"):
-				extinf = entry.split(',', 1)
-				if len(extinf) > 1:
-					self.displayname = extinf[1]
-			elif entry != "" and not entry.startswith("#"):
-				sref = YampParsers.getRef(self, filename, entry)
+				displayname = line.partition(",")[2]
+			elif entry and not entry.startswith("#"):
+				sref = self.getRef(filename, entry)
 				if sref:
-					if self.displayname:
-						sref.ref.setName(self.displayname)
+					if displayname:
+						sref.ref.setName(displayname)
 					self.addService(sref)
-				self.displayname = None
-		file.close()
+				displayname = ""
 		return self.list
 
-	def save(self, filename=""):
-		file = open(filename, "w")
-		file.write('#EXTM3U\n')
-		for x in self.list:
-			file.write(f"#EXTINF:-1,{x.ref.getName()}\n{x.ref.getPath()}\n")
-		file.close()
-		return self.OK
+	def save(self, filename):
+		return self.writeLines(filename, ["#EXTM3U", *(f"#EXTINF:-1,{x.ref.getName()}\n{x.ref.getPath()}" for x in self.list)])
 
 
 class YampParserPls(YampParsers):
-	def __init__(self):
-		YampParsers.__init__(self)
-
 	def open(self, filename):
 		self.clear()
-		try:
-			file = open(filename, "r")
-		except OSError:
+		lines = self.readLines(filename)
+		if lines is None:
 			return None
-		entry = file.readline().strip().replace('\\', '/')
-		if entry == "[playlist]":  # extended pls
-			while True:
-				entry = file.readline()
-				if entry == "":
-					break
-				entry = entry.strip().replace('\\', '/')
-				sref = ""
-				if entry.startswith("File"):
-					pos = entry.find('=') + 1
-					newentry = entry[pos:]
-					sref = YampParsers.getRef(self, filename, newentry)
-					if sref:
-						self.addService(sref)
-				if entry.startswith("Title"):
-					pos = entry.find('=') + 1
-					self.displayname = entry[pos:]
-					if sref:  # last file entry was ok??
-						self.list[-1].ref.setName(self.displayname)
-		else:
-			playlist = YampParserM3u()
-			file.close()
-			return playlist.open(filename)
-		file.close()
+		if lines[0].lower() != "[playlist]":
+			return YampParserM3u().open(filename)
+		srefs = {}
+		for line in lines:
+			key, separator, value = line.partition("=")
+			if key.startswith("File"):
+				sref = self.getRef(filename, value.strip().replace('\\', '/'))
+				if sref:
+					srefs[key[4:]] = sref
+					self.addService(sref)
+			elif key.startswith("Title") and key[5:] in srefs:  # File1=..., Title1=...
+				srefs[key[5:]].ref.setName(value.strip())
 		return self.list
 
-	def save(self, filename=None):
+	def save(self, filename):
 		return self.ERROR

@@ -21,61 +21,36 @@
 #
 #######################################################################
 
+from os.path import isfile
+
 from enigma import eTimer
+
 from Components.ActionMap import ActionMap
 from Components.config import config
 from Components.Label import Label
 from Components.Pixmap import Pixmap
 from Components.Sources.Boolean import Boolean
 from Screens.Screen import Screen
-from .YampGlobals import STATE_STOP
-from .YampSkin import readSkin
-from .YampPixmaps import YampCoverArtPixmap
-from .YampBoxDisplay import YampLCDRunningScreenV33, YampLCDScreenV33
-from .myLogger import LOG
+
 from . import _
+from .YampBoxDisplay import YampLcdText
+from .YampGlobals import STATE_STOP
+from .YampPixmaps import YampCoverArtPixmap
+from .YampSkin import readSkin, YampClock
 
 
-def checkAttributes(element, NameText, searchText):
-	check = False
-	if element.skinAttributes is not None:
-		for (attrib, value) in element.skinAttributes:
-			try:
-				if attrib == NameText and value == searchText:
-					check = True
-			except Exception:
-				LOG('YampScreen: checkAttributes: if ATTR:EXCEPT', 'err')
-	return check
-
-
-class YampVideoTitleV33(Screen):
-	def __init__(self, session, parent, autoStartTime=0):
+class YampVideoScreen(YampLcdText, Screen, YampClock):  # what both screens over the video have in common
+	def __init__(self, session, parent, skinFile):
 		Screen.__init__(self, session, parent=parent)
-		self.skin = readSkin("YampVideoTitle.xml")
-		self.skinOpenError = False
+		self.skin = readSkin(skinFile)
 		self.parent = parent
-		self.autoStartTime = autoStartTime
 		self.textLongActive = False
 		self.jumpFwLongActive = False
 		self.jumpBwLongActive = False
 		self.elementClock = self.elementDate = None
-		LOG('YampVideoTitle: START', 'all')
+		self.songInfo = None
 		self.updateTimer = eTimer()
 		self.updateTimer.callback.append(self.updateInfoCyclic)
-		self.startupTimer = eTimer()
-		self.startupTimer.callback.append(self.startupTimerTimeout)
-		self["songtitle"] = Label("")
-		self["artist"] = Label("")
-		self["album"] = Label("")
-		self["year"] = Label("")
-		self["genre"] = Label("")
-		self["line1"] = Label(".")
-		self["line2"] = Label(".")
-		self["coverArt"] = YampCoverArtPixmap()
-		self["nextsong"] = Label(_("Next Song"))
-		self["nextsongtitle"] = Label("")
-		self["bitrate"] = Label("")
-		self["songInfoBg"] = Boolean(True)
 		self["clockBackground"] = Pixmap()
 		self["dateBackground"] = Pixmap()
 		self["lyricsLine"] = Label("")
@@ -107,122 +82,62 @@ class YampVideoTitleV33(Screen):
 			"keyPercentJumpFw": self.keyPercentJumpFwActions,
 			"keyPercentJumpBw": self.keyPercentJumpBwActions,
 			"keyPercentJumpFwLong": self.keyPercentJumpFwLActions,
-			"keyPercentJumpBwLong": self.keyPercentJumpBwLActions
-		}, -2)
-		self["seekactions"] = ActionMap(["YampActions"],
-		{
+			"keyPercentJumpBwLong": self.keyPercentJumpBwLActions,
 			"key1": self.key1,
 			"key3": self.key3,
 			"key4": self.key4,
 			"key6": self.key6,
 			"key7": self.key7,
-			"key9": self.key9
+			"key9": self.key9,
 		}, -2)
-		self.LcdText = ''
-		try:
-			LOG('YampVideoTitle: init: autoStartTime: %d' % (autoStartTime), 'spe')
-			LOG('YampVideoTitle: init: autoStartTime: %d' % (self.autoStartTime), 'spe')
-		except Exception:
-			LOG('YampVideoTitle: init: parameters: EXCEPT', 'err')
-		LOG('YampVideoTitle: init: IsVideo: %d' % (self.parent.currentIsVideo), 'spe')
-		self.actTitle = self.actArtist = self.actAlbum = ''
 		self.onLayoutFinish.append(self.layoutFinished)
 		self.onClose.append(self.cleanup)
-		self.parent.videoScreenActive = True
 
 	def layoutFinished(self):
-		LOG('YampVideoTitle: layoutFinished: autoStartTime: %d  isVideo: %d' % (self.autoStartTime, self.parent.currentIsVideo), 'spe')
-		bgMode = config.plugins.yampmusicplayer.karaokeBg.value
 		self.findClockElement()
 		self.showHideClock("Video")
-		self["songInfoBg"].setBoolean(config.plugins.yampmusicplayer.showInfoBarBg.value)
-		self["lyricsLine"].hide()
-		self["lyricsLineBackground"].hide()
-		self["lyricsLineBig"].hide()
-		self["lyricsLineBackgroundBig"].hide()
+		self.displayKaraoke()
 		self.updateSongInfo()
 		self.updateTimer.start(300, False)
-		if self.autoStartTime > 0:
-			self.startupTimer.start(self.autoStartTime * 1000, True)
-		self.displayKaraoke()
 
 	def displayKaraoke(self):
-		try:
-			lyrics = self.parent.oldLyricsText.strip()
-			if self.parent.lyricsLineShow or self.parent.lyricsLineShowBig:
-				bgMode = config.plugins.yampmusicplayer.karaokeBg.value
-				showBgSmall = (bgMode == 'small' or bgMode == 'both') and len(lyrics) > 0
-				showBgBig = (bgMode == 'big' or bgMode == 'both') and len(lyrics) > 0
-				if self.parent.playerState < STATE_STOP:
-					if self.parent.lyricsLineShow:
-						self["lyricsLine"].setText(lyrics)
-						self["lyricsLine"].show()
-						self["lyricsLineBig"].hide()
-						self["lyricsLineBackgroundBig"].hide()
-						if showBgSmall:
-							self["lyricsLineBackground"].show()
-						else:
-							self["lyricsLineBackground"].hide()
-					else:
-						self["lyricsLineBig"].setText(lyrics)
-						self["lyricsLineBig"].show()
-						self["lyricsLine"].hide()
-						self["lyricsLineBackground"].hide()
-						if showBgBig:
-							self["lyricsLineBackgroundBig"].show()
-						else:
-							self["lyricsLineBackgroundBig"].hide()
-			self["karaoke"].setBoolean(self.parent.lyricsLineShow)
-			self["karaokeBig"].setBoolean(self.parent.lyricsLineShowBig)
-		except Exception:
-			LOG('YampVideoTitleV33: displayKaraoke: EXCEPT', 'err')
+		isActive = self.parent.playerState < STATE_STOP
+		lyrics = self.parent.oldLyricsText.strip()
+		bgMode = config.plugins.yampmusicplayer.karaokeBg.value
+		for name, isOn, bgModes in (("", self.parent.lyricsLineShow, ("small", "both")), ("Big", self.parent.lyricsLineShowBig, ("big", "both"))):
+			self.setVisible(f"lyricsLine{name}", isActive and isOn)
+			self.setVisible(f"lyricsLineBackground{name}", isActive and isOn and bool(lyrics) and bgMode in bgModes)
+			if self[f"lyricsLine{name}"].getText() != lyrics:
+				self[f"lyricsLine{name}"].setText(lyrics)
+			self[f"karaoke{name}"].setBoolean(isOn)
 
-	def startupTimerTimeout(self):
-		LOG('YampVideoTitle: startupTimerTimeout: close: IsVideo: %d' % (self.parent.currentIsVideo), 'spe')
-		if not self.parent.currentIsVideo:
-			self.updateTimer.stop()
-		self.close('startupTimerTimeout')
-
-	def updateSongInfo(self):
-		if not self.parent.currentIsVideo:
-			self.updateTimer.stop()
-			self.close('updateSongInfo')
-			return
-		try:
-			if self.parent.lyricsLineShow or self.parent.lyricsLineShowBig:
-				self["lyricsLine"].setText(self.parent.displayLyricsText)
-		except Exception:
-			LOG('YampVideoTitle: updateSongInfo: lyricsLine SetText: EXCEPT', 'err')
-		try:
-			coverArtFile, PixNumCover = self.parent.getCoverArtFile()
-			if PixNumCover > 0:
-				self["coverArt"].showCoverArt(coverArtFile)
-		except Exception:
-			LOG('YampVideoTitle: updateSongInfo: cover: EXCEPT', 'err')
-		replaceText = self.parent.infoBarNaReplace
-		newTitle = self.parent.currTitle.replace('n/a', replaceText)
-		newArtist = self.parent.currArtist.replace('n/a', replaceText)
-		newAlbum = self.parent.currAlbum.replace('n/a', replaceText)
-		if self.actTitle != newTitle or self.actArtist != newArtist or self.actAlbum != newAlbum:
-			if self.autoStartTime > 0:
-				if self.startupTimer.isActive():
-					self.startupTimer.stop()
-				self.startupTimer.start(self.autoStartTime * 1000, True)
-			self.actTitle = newTitle
-			self.actArtist = newArtist
-			self.actAlbum = newAlbum
-			self["songtitle"].setText(newTitle)
-			self["artist"].setText(newArtist)
-			self["album"].setText(newAlbum)
-			self["year"].setText(self.parent.currYear.replace('n/a', replaceText))
-			self["genre"].setText(self.parent.currGenre.replace('n/a', replaceText))
-			self["nextsongtitle"].setText(self.parent.nextSongDisplay.replace('n/a', replaceText))
-			self["bitrate"].setText(self.parent.currBitRate.replace('n/a', replaceText))
+	def setVisible(self, name, isVisible):
+		self[name].show() if isVisible else self[name].hide()
 
 	def updateInfoCyclic(self):
-		self.displayKaraoke()
-		self.updateSongInfo()
-		self.setLcdText()
+		if self.parent.currentIsVideo:
+			self.displayKaraoke()
+			self.updateSongInfo()
+		else:
+			self.updateTimer.stop()
+			self.close("updateSongInfo")
+
+	def updateSongInfo(self):
+		songInfo = tuple(x.replace("n/a", self.parent.infoBarNaReplace) for x in (self.parent.currTitle, self.parent.currArtist, self.parent.currAlbum))
+		if songInfo != self.songInfo:
+			self.songInfo = songInfo
+			self.showSongInfo()
+			lcdMode = config.plugins.yampmusicplayer.yampLcdMode.value
+			if lcdMode == "running":
+				self.LcdText = " - ".join(songInfo)
+			elif lcdMode != "off":
+				for line, text in enumerate(songInfo, 1):
+					self.summaries.setText(text, line)
+		if "cover" in config.plugins.yampmusicplayer.yampLcdMode.value:
+			self.summaries.setCover()  # the cover comes later
+
+	def showSongInfo(self):
+		pass
 
 	def key1(self):
 		self.parent.seekOwn(1)
@@ -249,18 +164,15 @@ class YampVideoTitleV33(Screen):
 		self.parent.seekOwn(12)
 
 	def keyAudio(self):
-		self.close('keyAudio')
+		self.close("keyAudio")
 
 	def keyText(self):
 		if self.textLongActive:
 			self.textLongActive = False
 		else:
-			try:
-				self.parent.lyricsLineShow = not self.parent.lyricsLineShow  # !!!noch Restzeit autostart
-				self.parent.lyricsLineShowBig = False
-				self.displayKaraoke()
-			except Exception:
-				LOG('YampVideoTitle: keyText: EXCEPT', 'err')
+			self.parent.lyricsLineShow = not self.parent.lyricsLineShow
+			self.parent.lyricsLineShowBig = False
+			self.displayKaraoke()
 
 	def keyTextLong(self):
 		self.textLongActive = True
@@ -289,149 +201,42 @@ class YampVideoTitleV33(Screen):
 		self.parent.seekOwn(24)
 
 	def keyClose(self):
-		self.close('keyClose')
+		self.close("keyClose")
 
 	def keyCloseOk(self):
-		self.close('keyOk')
+		self.close("keyOk")
 
 	def keyCloseUp(self):
-		self.close('keyUp')
+		self.close("keyUp")
 
 	def keyCloseDown(self):
-		self.close('keyDown')
+		self.close("keyDown")
 
 	def keyCloseMoveTop(self):
-		self.close('keyMoveTop')
+		self.close("keyMoveTop")
 
 	def keyCloseMoveEnd(self):
-		self.close('keyMoveEnd')
+		self.close("keyMoveEnd")
 
 	def keyCloseMenu(self):
-		self.close('keyMenu')
+		self.close("keyMenu")
 
 	def keyCloseInfo(self):
-		self.close('keyInfo')
+		self.close("keyInfo")
 
 	def keyPlay(self):
-		try:
-			self.parent.play()
-		except Exception as e:
-			LOG('YampVideoSpecial: YampVideoTitle: keyPlay: EXCEPT: %s' % (str(e)), 'err')
+		self.parent.play()
 
 	def keyPause(self):
-		try:
-			self.parent.pause()
-		except Exception as e:
-			LOG('YampVideoSpecial: YampVideoTitle: keyPause: EXCEPT: %s' % (str(e)), 'err')
+		self.parent.pause()
 
 	def keyStop(self):
-		try:
-			self.parent.stopEntry()
-		except Exception:
-			LOG('YampVideoTitle: keyStop: EXCEPT', 'err')
-		self.close('keyStop')
+		self.parent.stopEntry()
+		self.close("keyStop")
 
 	def cleanup(self):
-		LOG('YampVideoTitle: cleanup', 'spe')
-		self.showHideClock()
 		self.updateTimer.stop()
-		self.startupTimer.stop()
 		del self.updateTimer
-		del self.startupTimer
-		self["lyricsLine"].hide()
-		self["lyricsLineBackground"].hide()
-		self["lyricsLineBig"].hide()
-		self["lyricsLineBackgroundBig"].hide()
-		self.parent.videoScreenActive = False
-
-	def setLcdText(self):
-		if config.plugins.yampmusicplayer.yampLcdMode.value == 'off':
-			return
-		if config.plugins.yampmusicplayer.yampLcdMode.value == 'rolling':
-			self.updateLCDText(self.actTitle + ' - ' + self.actArtist + ' - ' + self.actAlbum, 1)
-		else:
-			self.updateLCDText(self.actTitle, 1)
-			self.updateLCDText(self.actArtist, 2)
-			self.updateLCDText(self.actAlbum, 3)
-
-	def updateLCDText(self, text, line):
-		if config.plugins.yampmusicplayer.yampLcdMode.value == 'rolling':
-			try:
-				self.LcdText = text
-			except Exception:
-				pass
-		else:
-			self.summaries.setCover()
-			self.summaries.setText(text, line)
-
-	def getLcdText(self):  # for LCD Running Text
-		if self.skinOpenError is True:
-			return ('')
-		return (self.LcdText)
-
-	def createSummary(self):
-		lcdMode = config.plugins.yampmusicplayer.yampLcdMode.value
-		if lcdMode == 'off':
-			return
-		return YampLCDRunningScreenV33 if lcdMode == 'rolling' else YampLCDScreenV33
-
-	def findClockElement(self):
-		LOG('YampVideoTitle: findClockElement: Start', 'all')
-		try:
-			for element in self.renderer:
-				if "Converter.ClockToText." in str(vars(element)):
-					if checkAttributes(element, "text", "clockHide"):
-						LOG('YampVideoTitle: findClockElement: FOUND clockHide!!!', 'all')
-						self.elementClock = element
-					elif checkAttributes(element, "text", "dateHide"):
-						LOG('YampVideoTitle: findClockElement: FOUND dateHide!!!', 'all')
-						self.elementDate = element
-		except Exception:
-			LOG('YampVideoTitle: findClockElement: EXCEPT', 'err')
-
-	def showHideClock(self, Modus="Standard"):  # "Video"
-		LOG('VideoTitleScreen: showHideClock START: Modus %s ' % (Modus), 'all')
-		try:
-			configVid = config.plugins.yampmusicplayer.showClockVideo.value
-			LOG('VideoTitleScreen: showHideClock: configVid: %s' % (configVid), 'all')
-			if self.elementClock is not None:
-				if Modus == "Standard":
-					self.elementClock.instance.hide()
-					self["clockBackground"].hide()
-					LOG('VideoTitleScreen: showHideClock: Clock & BG Hide 1', 'all')
-				elif Modus == "Video":
-					if configVid == "no" or configVid == "date" or configVid == "datebg":
-						self.elementClock.instance.hide()
-						self["clockBackground"].hide()
-						LOG('VideoTitleScreen: showHideClock: Clock & BG Hide 2', 'all')
-					elif configVid == "clock" or configVid == "clockdate":
-						self.elementClock.instance.show()
-						self["clockBackground"].hide()
-						LOG('VideoTitleScreen: showHideClock: Clock Show, BG Hide', 'all')
-					elif configVid == "clockbg" or configVid == "clockdatebg":
-						self.elementClock.instance.show()
-						self["clockBackground"].show()
-						LOG('YampVideoSpecial: VideoTitleScreen: showHideClock: Clock & BG Show', 'all')
-			if self.elementDate is not None:
-				if Modus == "Standard":
-					self.elementDate.instance.hide()
-					self["dateBackground"].hide()
-					LOG('YampVideoSpecial: VideoTitleScreen: showHideClock: Date & BG Hide 1', 'all')
-				elif Modus == "Video":
-					if configVid == "no" or configVid == "clock" or configVid == "clockbg":
-						self.elementDate.instance.hide()
-						self["dateBackground"].hide()
-						LOG('YampVideoSpecial: VideoTitleScreen: showHideClock: Date & BG Hide 2', 'all')
-					elif configVid == "date" or configVid == "clockdate":
-						self.elementDate.instance.show()
-						self["dateBackground"].hide()
-						LOG('YampVideoSpecial: VideoTitleScreen: showHideClock: Date Show, BG Hide', 'all')
-					elif configVid == "datebg" or configVid == "clockdatebg":
-						self.elementDate.instance.show()
-						self["dateBackground"].show()
-						LOG('\nYampVideoSpecial: VideoTitleScreen: showHideClock: Date & BG Show', 'all')
-		except Exception:
-			LOG('VideoTitleScreen: showHideClock: EXCEPT', 'err')
 
 	def lockShow(self):
 		pass
@@ -440,313 +245,57 @@ class YampVideoTitleV33(Screen):
 		pass
 
 
-class YampVideoLyricsV33(Screen):
-	def __init__(self, session, parent):
-		Screen.__init__(self, session, parent=parent)
-		self.skin = readSkin("YampVideoLyrics.xml")
-		self.skinOpenError = False
-		self.parent = parent
-		self.textLongActive = False
-		self.updateTimer = eTimer()
-		self.elementClock = self.elementDate = None
-		self.updateTimer.callback.append(self.updateInfoCyclic)
-		self["lyricsLine"] = Label("")
-		self["lyricsLineBackground"] = Pixmap()
-		self["lyricsLineBig"] = Label("")
-		self["lyricsLineBackgroundBig"] = Pixmap()
-		self["karaoke"] = Boolean(False)
-		self["karaokeBig"] = Boolean(False)
-		self["clockBackground"] = Pixmap()
-		self["dateBackground"] = Pixmap()
-		self["actions"] = ActionMap(["YampActions", "YampOtherActions"],
-		{
-			"exit": self.keyClose,
-			"red": self.keyClose,
-			"green": self.keyCloseOk,
-			"ok": self.keyCloseOk,
-			"up": self.keyCloseUp,
-			"down": self.keyCloseDown,
-			"moveTop": self.keyCloseMoveTop,
-			"moveEnd": self.keyCloseMoveEnd,
-			"menu": self.keyCloseMenu,
-			"info": self.keyCloseInfo,
-			"prevTitle": self.keyPrevious,
-			"nextTitle": self.keyNext,
-			"Audio": self.keyAudio,
-			"Text": self.keyText,
-			"TextLong": self.keyTextLong,
-			"play": self.keyPlay,
-			"pause": self.keyPause,
-			"stop": self.keyStop,
-		}, -2)
-		self["seekactions"] = ActionMap(["YampActions"],
-		{
-			"key1": self.key1,
-			"key3": self.key3,
-			"key4": self.key4,
-			"key6": self.key6,
-			"key7": self.key7,
-			"key9": self.key9,
-		}, -2)
-		self.LcdText = ''
-		self.actTitle = self.actArtist = self.actAlbum = ''
-		self.onLayoutFinish.append(self.layoutFinished)
-		self.onClose.append(self.cleanup)
-		self.parent.videoScreenActive = True
+class YampVideoTitleV33(YampVideoScreen):
+	def __init__(self, session, parent, autoStartTime=0):
+		YampVideoScreen.__init__(self, session, parent, "YampVideoTitle.xml")
+		self.autoStartTime = autoStartTime
+		self.startupTimer = eTimer()
+		self.startupTimer.callback.append(self.startupTimerTimeout)
+		self["songtitle"] = Label("")
+		self["artist"] = Label("")
+		self["album"] = Label("")
+		self["year"] = Label("")
+		self["genre"] = Label("")
+		self["line1"] = Label(".")
+		self["line2"] = Label(".")
+		self["coverArt"] = YampCoverArtPixmap()
+		self["nextsong"] = Label(_("Next Song"))
+		self["nextsongtitle"] = Label("")
+		self["bitrate"] = Label("")
+		self["songInfoBg"] = Boolean(True)
 
 	def layoutFinished(self):
-		self.findClockElement()
-		self.showHideClock("Video")
-		self["lyricsLine"].hide()
-		self["lyricsLineBackground"].hide()
-		self["lyricsLineBig"].hide()
-		self["lyricsLineBackgroundBig"].hide()
-		self.updateSongInfo()
-		self.updateTimer.start(300, False)
-		self.displayKaraoke()
+		self["songInfoBg"].setBoolean(config.plugins.yampmusicplayer.showInfoBarBg.value)
+		YampVideoScreen.layoutFinished(self)
 
-	def displayKaraoke(self):
-		try:
-			lyrics = self.parent.oldLyricsText.strip()
-			if self.parent.lyricsLineShow or self.parent.lyricsLineShowBig:
-				bgMode = config.plugins.yampmusicplayer.karaokeBg.value
-				showBgSmall = (bgMode == 'small' or bgMode == 'both') and len(lyrics) > 0
-				showBgBig = (bgMode == 'big' or bgMode == 'both') and len(lyrics) > 0
-				if self.parent.playerState < STATE_STOP:
-					if self.parent.lyricsLineShow:
-						self["lyricsLine"].setText(lyrics)
-						self["lyricsLine"].show()
-						self["lyricsLineBig"].hide()
-						self["lyricsLineBackgroundBig"].hide()
-						if showBgSmall:
-							self["lyricsLineBackground"].show()
-						else:
-							self["lyricsLineBackground"].hide()
-					else:
-						self["lyricsLineBig"].setText(lyrics)
-						self["lyricsLineBig"].show()
-						self["lyricsLine"].hide()
-						self["lyricsLineBackground"].hide()
-						if showBgBig:
-							self["lyricsLineBackgroundBig"].show()
-						else:
-							self["lyricsLineBackgroundBig"].hide()
-			self["karaoke"].setBoolean(self.parent.lyricsLineShow)
-			self["karaokeBig"].setBoolean(self.parent.lyricsLineShowBig)
-		except Exception:
-			LOG('YampVideoSpecial: YampVideoLyrics: displayKaraoke: EXCEPT', 'err')
+	def startupTimerTimeout(self):
+		self.close("startupTimerTimeout")
 
 	def updateSongInfo(self):
-		if not self.parent.currentIsVideo:
-			LOG('YampVideoSpecial: YampVideoLyrics: updateSongInfo: close: IsVideo: %d' % (self.parent.currentIsVideo), 'spe')
-			self.updateTimer.stop()
-			self.close('updateSongInfo')
-			return
-		try:
-			if self.parent.lyricsLineShow or self.parent.lyricsLineShowBig:
-				self["lyricsLine"].setText(self.parent.displayLyricsText)
-		except Exception:
-			LOG('YampVideoSpecial: YampVideoLyrics: updateSongInfo: lyricsLine SetText: EXCEPT', 'err')
+		YampVideoScreen.updateSongInfo(self)
+		coverArtFile, pixNumCover = self.parent.getCoverArtFile()
+		if pixNumCover > 0 and coverArtFile != self["coverArt"].getFileName() and isfile(coverArtFile):
+			self["coverArt"].showCoverArt(coverArtFile)
+
+	def showSongInfo(self):  # new title
 		replaceText = self.parent.infoBarNaReplace
-		newTitle = self.parent.currTitle.replace('n/a', replaceText)
-		newArtist = self.parent.currArtist.replace('n/a', replaceText)
-		newAlbum = self.parent.currAlbum.replace('n/a', replaceText)
-		if self.actTitle != newTitle or self.actArtist != newArtist or self.actAlbum != newAlbum:
-			self.actTitle = newTitle
-			self.actArtist = newArtist
-			self.actAlbum = newAlbum
-
-	def updateInfoCyclic(self):
-		self.displayKaraoke()
-		self.updateSongInfo()
-		self.setLcdText()
-
-	def key1(self):
-		self.parent.seekOwn(1)
-
-	def key3(self):
-		self.parent.seekOwn(3)
-
-	def key4(self):
-		self.parent.seekOwn(4)
-
-	def key6(self):
-		self.parent.seekOwn(6)
-
-	def key7(self):
-		self.parent.seekOwn(7)
-
-	def key9(self):
-		self.parent.seekOwn(9)
-
-	def keyPrevious(self):
-		self.parent.seekOwn(11)
-
-	def keyNext(self):
-		self.parent.seekOwn(12)
-
-	def keyAudio(self):
-		self.close('keyAudio')
-
-	def keyText(self):
-		if self.textLongActive:
-			self.textLongActive = False
-		else:
-			try:
-				self.parent.lyricsLineShow = not self.parent.lyricsLineShow  # !!!noch Restzeit autostart
-				self.parent.lyricsLineShowBig = False
-				self.displayKaraoke()
-			except Exception:
-				LOG('YampVideoSpecial: YampVideoLyrics: keyText: EXCEPT', 'err')
-
-	def keyTextLong(self):
-		self.textLongActive = True
-		self.parent.lyricsLineShowBig = not self.parent.lyricsLineShowBig
-		self.parent.lyricsLineShow = False
-		self.displayKaraoke()
-
-	def keyClose(self):
-		self.close('keyClose')
-
-	def keyCloseOk(self):
-		self.close('keyOk')
-
-	def keyCloseUp(self):
-		self.close('keyUp')
-
-	def keyCloseDown(self):
-		self.close('keyDown')
-
-	def keyCloseMoveTop(self):
-		self.close('keyMoveTop')
-
-	def keyCloseMoveEnd(self):
-		self.close('keyMoveEnd')
-
-	def keyCloseMenu(self):
-		self.close('keyMenu')
-
-	def keyCloseInfo(self):
-		self.close('keyInfo')
-
-	def keyPlay(self):
-		try:
-			self.parent.play()
-		except Exception:
-			LOG('YampVideoSpecial: YampVideoLyrics: keyPlay: EXCEPT', 'err')
-
-	def keyPause(self):
-		try:
-			self.parent.pause()
-		except Exception:
-			LOG('YampVideoSpecial: YampVideoLyrics: keyPause: EXCEPT', 'err')
-
-	def keyStop(self):
-		try:
-			self.parent.stopEntry()
-		except Exception:
-			LOG('YampVideoSpecial: YampVideoLyrics: keyStop: EXCEPT', 'err')
-		self.close('keyStop')
+		title, artist, album = self.songInfo
+		self["songtitle"].setText(title)
+		self["artist"].setText(artist)
+		self["album"].setText(album)
+		self["year"].setText(self.parent.currYear.replace("n/a", replaceText))
+		self["genre"].setText(self.parent.currGenre.replace("n/a", replaceText))
+		self["nextsongtitle"].setText(self.parent.nextSongDisplay.replace("n/a", replaceText))
+		self["bitrate"].setText(self.parent.currBitRate.replace("n/a", replaceText))
+		if self.autoStartTime > 0:
+			self.startupTimer.start(self.autoStartTime * 1000, True)
 
 	def cleanup(self):
-		LOG('YampVideoSpecial: YampVideoLyrics: cleanup', 'spe')
-		self.showHideClock()
-		self.updateTimer.stop()
-		del self.updateTimer
-		self["lyricsLine"].hide()
-		self["lyricsLineBackground"].hide()
-		self["lyricsLineBig"].hide()
-		self["lyricsLineBackgroundBig"].hide()
-		self.parent.videoScreenActive = False
+		YampVideoScreen.cleanup(self)
+		self.startupTimer.stop()
+		del self.startupTimer
 
-	def setLcdText(self):
-		if config.plugins.yampmusicplayer.yampLcdMode.value == 'off':
-			return
-		if config.plugins.yampmusicplayer.yampLcdMode.value == 'rolling':
-			self.updateLCDText(self.actTitle + ' - ' + self.actArtist + ' - ' + self.actAlbum, 1)
-		else:
-			self.updateLCDText(self.actTitle, 1)
-			self.updateLCDText(self.actArtist, 2)
-			self.updateLCDText(self.actAlbum, 3)
 
-	def updateLCDText(self, text, line):
-		if config.plugins.yampmusicplayer.yampLcdMode.value == 'rolling':
-			try:
-				self.LcdText = text
-			except Exception:
-				pass
-		else:
-			self.summaries.setCover()
-			self.summaries.setText(text, line)
-
-	def getLcdText(self):  # for LCD Running Text
-		if self.skinOpenError is True:
-			return ('')
-		return (self.LcdText)
-
-	def createSummary(self):
-		lcdMode = config.plugins.yampmusicplayer.yampLcdMode.value
-		if lcdMode == 'off':
-			return
-		return YampLCDRunningScreenV33 if lcdMode == 'rolling' else YampLCDScreenV33
-
-	def findClockElement(self):
-		try:
-			for element in self.renderer:
-				if "Converter.ClockToText." in str(vars(element)):
-					if checkAttributes(element, "text", "clockHide"):
-						self.elementClock = element
-					elif checkAttributes(element, "text", "dateHide"):
-						self.elementDate = element
-		except Exception:
-			LOG('YampVideoLyrics: findClockElement: EXCEPT', 'err')
-
-	def showHideClock(self, Modus="Standard"):  # "SS", "Video"
-		LOG('VideoLyricsScreen: showHideClock: Modus %s ' % (Modus), 'all')
-		try:
-			configVid = config.plugins.yampmusicplayer.showClockVideo.value
-			LOG('VideoLyricsScreen: showHideClock: configVid: %s' % (configVid), 'all')
-			if self.elementClock is not None:
-				if Modus == "Standard":
-					self.elementClock.instance.hide()
-					self["clockBackground"].hide()
-					LOG('VideoLyricsScreen: showHideClock: Clock & BG Hide 1', 'all')
-				elif Modus == "Video":
-					if configVid == "no" or configVid == "date" or configVid == "datebg":
-						self.elementClock.instance.hide()
-						self["clockBackground"].hide()
-						LOG('VideoLyricsScreen: showHideClock: Clock & BG Hide 2', 'all')
-					elif configVid == "clock" or configVid == "clockdate":
-						self.elementClock.instance.show()
-						self["clockBackground"].hide()
-						LOG('VideoLyricsScreen: showHideClock: Clock Show, BG Hide', 'all')
-					elif configVid == "clockbg" or configVid == "clockdatebg":
-						self.elementClock.instance.show()
-						self["clockBackground"].show()
-						LOG('\nVideoLyricsScreen: showHideClock: Clock & BG Show', 'all')
-			if self.elementDate is not None:
-				if Modus == "Standard":
-					self.elementDate.instance.hide()
-					self["dateBackground"].hide()
-					LOG('VideoLyricsScreen: showHideClock: Date & BG Hide 1', 'all')
-				elif Modus == "Video":
-					if configVid == "no" or configVid == "clock" or configVid == "clockbg":
-						self.elementDate.instance.hide()
-						self["dateBackground"].hide()
-						LOG('VideoLyricsScreen: showHideClock: Date & BG Hide 2', 'all')
-					elif configVid == "date" or configVid == "clockdate":
-						self.elementDate.instance.show()
-						self["dateBackground"].hide()
-						LOG('VideoLyricsScreen: showHideClock: Date Show, BG Hide', 'all')
-					elif configVid == "datebg" or configVid == "clockdatebg":
-						self.elementDate.instance.show()
-						self["dateBackground"].show()
-						LOG('\nVideoLyricsScreen: showHideClock: Date & BG Show', 'all')
-		except Exception:
-			LOG('VideoLyricsScreen: showHideClock: EXCEPT', 'err')
-
-	def lockShow(self):
-		pass
-
-	def unlockShow(self):
-		pass
+class YampVideoLyricsV33(YampVideoScreen):
+	def __init__(self, session, parent):
+		YampVideoScreen.__init__(self, session, parent, "YampVideoLyrics.xml")

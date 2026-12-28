@@ -21,6 +21,7 @@
 #
 #######################################################################
 
+from os import stat
 from enigma import eTimer
 from Components.config import config
 from Components.Pixmap import Pixmap
@@ -46,7 +47,7 @@ class YampLCDRunningScreenV33(Screen):  # for LCD 'Running Text'
 		self.selectionChanged()
 
 	def __onHide(self):
-		self.selectionChanged()
+		self.lcdGetTextTimer.stop()
 
 	def selectionChanged(self):
 		lcdRunningText = self.parent.getLcdText()
@@ -54,7 +55,7 @@ class YampLCDRunningScreenV33(Screen):  # for LCD 'Running Text'
 			self["lcdRunningText"].text = lcdRunningText
 		self.lcdGetTextTimer.start(1000)
 
-	def setText(self, text, line):  # only for campatibility with standard LCD
+	def setText(self, text, line):  # only for compatibility with standard LCD
 		pass
 
 	def showHideLcdCover(self, show):
@@ -69,6 +70,8 @@ class YampLCDScreenV33(Screen):  # for Standard LCD 1 or 3 lines
 		self["text2"] = Label("")
 		self["text3"] = Label("")
 		self["coverArt"] = Pixmap()
+		self.coverFile = None
+		self.onLayoutFinish.append(self.setCover)
 
 	def setText(self, text, line):
 		lcdMode = config.plugins.yampmusicplayer.yampLcdMode.value
@@ -89,25 +92,18 @@ class YampLCDScreenV33(Screen):  # for Standard LCD 1 or 3 lines
 			self["text3"].setText('')
 
 	def setCover(self):
-		lcdCoverPixmap = None
+		if 'cover' not in config.plugins.yampmusicplayer.yampLcdMode.value:
+			self["coverArt"].hide()
+			return
 		try:
-			if 'cover' not in config.plugins.yampmusicplayer.yampLcdMode.value:
-				self["coverArt"].hide()
-				return
-		except Exception:
-			LOG('YampLCDScreen: setCover: hide: EXCEPT', 'err')
-		try:
-			lcdCoverPixmap = LoadPixmap('/tmp/coverlcd.png', cached=False)
-		except Exception as e:
-			LOG('YampBoxDisplay: setCover: LoadPixmap: EXCEPT', 'err')
-		try:
-			self["coverArt"].instance.setPixmap(lcdCoverPixmap)
-		except Exception as e:
-			LOG('YampBoxDisplay: setCover: setPixmap: EXCEPT: ' + str(e), 'err')
-		try:
+			info = stat('/tmp/coverlcd.png')
+			coverFile = (info.st_mtime_ns, info.st_size)
+			if coverFile != self.coverFile:  # called cyclically, only load new pictures
+				self["coverArt"].instance.setPixmap(LoadPixmap('/tmp/coverlcd.png', cached=False))
+				self.coverFile = coverFile
 			self["coverArt"].show()
 		except Exception as e:
-			LOG('YampBoxDisplay: setCover: coverart show: EXCEPT: ' + str(e), 'err')
+			LOG('YampBoxDisplay: setCover: EXCEPT: ' + str(e), 'err')
 
 	def showHideLcdCover(self, show):
 		if 'cover' in config.plugins.yampmusicplayer.yampLcdMode.value:
@@ -115,3 +111,21 @@ class YampLCDScreenV33(Screen):  # for Standard LCD 1 or 3 lines
 				self["coverArt"].instance.show()
 			else:
 				self["coverArt"].instance.hide()
+
+
+class YampLcdText:  # screen with a text for the box display, has to be in front of Screen
+	LcdText = ""
+
+	def updateLCDText(self, text, line):
+		lcdMode = config.plugins.yampmusicplayer.yampLcdMode.value
+		if lcdMode == "running":
+			self.LcdText = text
+		elif lcdMode != "off":
+			self.summaries.setText(text, line)
+
+	def getLcdText(self):  # for LCD Running Text
+		return self.LcdText
+
+	def createSummary(self):
+		lcdMode = config.plugins.yampmusicplayer.yampLcdMode.value
+		return None if lcdMode == "off" else YampLCDRunningScreenV33 if lcdMode == "running" else YampLCDScreenV33

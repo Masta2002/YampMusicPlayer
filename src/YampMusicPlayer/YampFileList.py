@@ -20,7 +20,7 @@
 #######################################################################
 
 from os import listdir, walk
-from os.path import dirname, isdir, join, realpath
+from os.path import basename, dirname, isdir, join, realpath, splitext
 from re import compile, escape
 
 from enigma import BT_SCALE, eListboxPythonMultiContent, eServiceCenter, eServiceReference, RT_HALIGN_LEFT, RT_VALIGN_BOTTOM, RT_VALIGN_CENTER, RT_VALIGN_TOP
@@ -34,13 +34,13 @@ from Tools.LoadPixmap import LoadPixmap
 
 from . import _
 from .myLogger import LOG
-from .YampGlobals import EXTENSIONS
+from .YampGlobals import EXTENSIONS, MEDIA_EXTENSIONS
 from .YampSkin import getSkinFile, YampListSkin
 
 
 class YampFileList(MenuList):
-	def __init__(self, directory, showDirectories=True, showFiles=True, showMountpoints=True, matchingPattern=None, useServiceRef=False, inhibitDirs=None, inhibitMounts=None, isTop=False, enableWrapAround=False, additionalExtensions=None):
-		MenuList.__init__(self, list, enableWrapAround, eListboxPythonMultiContent)
+	def __init__(self, directory, showDirectories=True, showFiles=True, showMountpoints=True, matchingPattern=None, useServiceRef=False, inhibitDirs=None, inhibitMounts=None, enableWrapAround=False, additionalExtensions=None):
+		MenuList.__init__(self, [], enableWrapAround, eListboxPythonMultiContent)
 		self.additional_extensions = additionalExtensions
 		self.mountpoints = []
 		self.current_directory = None
@@ -49,7 +49,6 @@ class YampFileList(MenuList):
 		self.showDirectories = showDirectories
 		self.showMountpoints = showMountpoints
 		self.showFiles = showFiles
-		self.isTop = isTop
 		# example: matching .nfi and .ts files: r"^.*\.(nfi|ts)"
 		self.matchingPattern = matchingPattern
 		self.inhibitDirs = inhibitDirs or []
@@ -57,8 +56,6 @@ class YampFileList(MenuList):
 		self.setItemLayout(((1, 1), (1, 1)), [])
 		self.refreshMountpoints()
 		self.changeDir(directory)
-		self.directory = directory
-		self.serviceHandler = eServiceCenter.getInstance()
 
 	def FileEntryComponent(self, name, absolute=None, isDir=False):
 		res = [(absolute, isDir)]
@@ -129,14 +126,40 @@ class YampFileList(MenuList):
 				file = dirname(file)
 			return join(last, "")
 
+	@staticmethod
+	def readDirectory(directory, additionalExtensions=None):
+		directories = []
+		files = []
+		root = eServiceReference(eServiceReference.idFile, 0, directory)  # a string would be decoded, "%" in the name got lost
+		if additionalExtensions:
+			root.setName(additionalExtensions)
+		services = eServiceCenter.getInstance().list(root)
+		service = services.getNext() if services else None
+		while service and service.valid():
+			if service.flags & service.mustDescent:
+				directories.append(service.getPath())
+			else:
+				files.append(service)
+			service = services.getNext()
+		return sorted(directories), sorted(files)
+
+	@staticmethod
+	def findFiles(directory, extensions, recursive=False, excluded=(), additionalExtensions=None, known=None):  # usable in a thread, no GUI
+		known = known or set()  # links can lead back to a directory above
+		known.add(realpath(directory))
+		directories, files = YampFileList.readDirectory(directory, additionalExtensions)
+		if recursive:
+			for path in directories:
+				if realpath(path) not in known and not basename(dirname(path)).startswith(tuple(excluded)):
+					yield from YampFileList.findFiles(path, extensions, recursive, excluded, additionalExtensions, known)
+		for service in files:
+			if splitext(service.getPath())[1].lower() in extensions:
+				yield service
+
 	def getSelection(self):
 		if self.l.getCurrentSelection():
 			return self.l.getCurrentSelection()[0]
 		return []
-
-	def getCurrentEvent(self):
-		l = self.l.getCurrentSelection()
-		return self.serviceHandler.info(l[0][0]).getEvent(l[0][0]) if l or l[0][1] is True else None
 
 	def getFileList(self):
 		return self.list
@@ -167,22 +190,7 @@ class YampFileList(MenuList):
 			files = []
 			directories = []
 		elif self.useServiceRef:
-			root = eServiceReference(eServiceReference.idFile, eServiceReference.noFlags, directory)  # a string would be decoded, "%" in the name got lost
-			if self.additional_extensions:
-				root.setName(self.additional_extensions)
-			serviceHandler = eServiceCenter.getInstance()
-			hlist = serviceHandler.list(root)
-			while True:
-				s = hlist.getNext()
-				if not s.valid():
-					del hlist
-					break
-				if s.flags & s.mustDescent:
-					directories.append(s.getPath())
-				else:
-					files.append(s)
-			directories.sort()
-			files.sort()
+			directories, files = self.readDirectory(directory, self.additional_extensions)
 		else:
 			if fileExists(directory):
 				try:
@@ -195,7 +203,7 @@ class YampFileList(MenuList):
 					if isdir(directory + x):
 						directories.append(directory + x + "/")
 						files.remove(x)
-		if directory is not None and self.showDirectories and not self.isTop:
+		if directory is not None and self.showDirectories:
 			if directory == self.current_mountpoint and self.showMountpoints:
 				self.list.append(self.FileEntryComponent(name="<" + _("List of Storage Devices") + ">", absolute=None, isDir=True))
 			elif (directory != "/") and not (self.inhibitMounts and self.getMountpoint(directory) in self.inhibitMounts):
@@ -206,6 +214,7 @@ class YampFileList(MenuList):
 					name = x.split('/')[-2]
 					self.list.append(self.FileEntryComponent(name=name, absolute=x, isDir=True))
 		if self.showFiles:
+			pattern = compile(self.matchingPattern) if self.matchingPattern else None
 			for x in files:
 				if self.useServiceRef:
 					path = x.getPath()
@@ -213,21 +222,14 @@ class YampFileList(MenuList):
 				else:
 					path = directory + x
 					name = x
-				if (self.matchingPattern is None) or compile(self.matchingPattern).search(path):
+				if pattern is None or pattern.search(path):
 					self.list.append(self.FileEntryComponent(name=name, absolute=x, isDir=False))
 		if self.showMountpoints and len(self.list) == 0:
 			self.list.append(self.FileEntryComponent(name=_("nothing connected"), absolute=None, isDir=False))
 		self.l.setList(self.list)
 		if select is not None:
-			i = 0
-			self.moveToIndex(0)
-			for x in self.list:
-				p = x[0][0]
-				if isinstance(p, eServiceReference):
-					p = p.getPath()
-				if p == select:
-					self.moveToIndex(i)
-				i += 1
+			paths = [x[0][0].getPath() if isinstance(x[0][0], eServiceReference) else x[0][0] for x in self.list]
+			self.moveToIndex(paths.index(select) if select in paths else 0)
 
 	def getCurrentDirectory(self):
 		return self.current_directory
@@ -257,7 +259,7 @@ class YampFileList(MenuList):
 
 	def execBegin(self):
 		harddiskmanager.on_partition_list_change.append(self.partitionListChanged)
-		self.changeDir(self.directory)
+		self.changeDir(self.current_directory, self.getFilename())
 
 	def execEnd(self):
 		harddiskmanager.on_partition_list_change.remove(self.partitionListChanged)
@@ -290,7 +292,7 @@ class YampFileList(MenuList):
 	def search(self, choice, mode):
 		if choice is not None:
 			self.list = []
-			pattern = compile(r"(?i)^.*%s.*\.(mp2|mp3|ogg|ts|wav|m3u|pls|e2pls|mpg|vob|avi|divx|m4v|mkv|mp4|m4a|dat|flac|mov|m2ts)" % escape(choice))
+			pattern = compile(r"(?i)^.*%s.*(%s)$" % (escape(choice), "|".join(escape(x) for x in MEDIA_EXTENSIONS)))
 			getCurrDir = self.getCurrentDirectory()
 			self.list.append(self.FileEntryComponent(name="<" + _("Parent Directory") + ">", absolute=getCurrDir, isDir=True))
 			if getCurrDir:

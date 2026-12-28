@@ -30,7 +30,7 @@
 	<eLabel name="button_yellow" position="680,85" size="20,24" backgroundColor="#00FFD800" zPosition="1" />
 	<eLabel name="button_blue" position="1000,85" size="20,24" backgroundColor="#000026FF" zPosition="1" />
 
-	<widget name="textBouquet" text="" position="1730,60" size="80,70" font="Regular;18" backgroundColor="#00101214" foregroundColor="#00E6E6E6" halign="center" valign="center" transparent="1" zPosition="1" />
+	<widget name="textBouquet" text="" position="1705,60" size="130,70" font="Regular;18" backgroundColor="#00101214" foregroundColor="#00E6E6E6" halign="center" valign="center" transparent="1" zPosition="1" />
 	<eLabel name="textExit" text="EXIT " position="1840,60" size="70,70" font="Regular; 18" backgroundColor="#00101214" foregroundColor="#00E6E6E6" halign="center" valign="center" zPosition="1" transparent="1" />
 
 	<eLabel text="Cancel" position="75,70" size="280,54" font="Regular;20" backgroundColor="#00101214" foregroundColor="#00E6E6E6" halign="left" valign="center" zPosition="1" transparent="1" />

@@ -18,231 +18,106 @@
 #
 #######################################################################
 
-from os.path import join, exists, splitext, dirname
-from re import findall, sub
-from mutagen import File
+from os.path import basename, dirname, isfile, join, splitext
+from re import compile, sub
 from mutagen.flac import FLAC
 from mutagen.id3 import ID3
+from mutagen.mp4 import MP4
 from Components.config import config
 from .YampGlobals import LYRICSS_NO, LYRICSS_MP3, LYRICSS_MP4, LYRICSS_M4A, LYRICSS_FLAC
-from .YampCommonFunctions import readID3Infos
+from .YampCommonFunctions import readID3Infos, readTextFile
 from .myLogger import LOG
 
 
+TIMESTAMP = compile(r"\[(\d+):(\d+)(?::(\d+))?(?:[.,](\d+))?\]")  # [mm:ss], [mm:ss.xx], [mm:ss.xxx] or [hh:mm:ss.xx]
+
+
+def getLyricsPrio(source):  # 1 to 4, None: switched off
+	settings = config.plugins.yampmusicplayer
+	sources = [x.value for x in (settings.prioLyrics1, settings.prioLyrics2, settings.prioLyrics3, settings.prioLyrics4)]
+	return sources.index(source) + 1 if source in sources else None
+
+
 def searchLyricsfromFiles(songFilename, foundPrio):
-	lyricsFileActive = lyrics = ''
-	if config.plugins.yampmusicplayer.prioLyrics1.value == 'lyricsFile':
-		prio = 1
-	elif config.plugins.yampmusicplayer.prioLyrics2.value == 'lyricsFile':
-		prio = 2
-	elif config.plugins.yampmusicplayer.prioLyrics3.value == 'lyricsFile':
-		prio = 3
-	elif config.plugins.yampmusicplayer.prioLyrics4.value == 'lyricsFile':
-		prio = 4
-	else:
-		return '', '', foundPrio
-	if foundPrio < prio:
-		return '', '', foundPrio  # already found with higher priority
+	prio = getLyricsPrio("lyricsFile")
+	if prio is None or foundPrio < prio:  # not wanted or already found with higher priority
+		return "", "", foundPrio
 	lyricsFileName, lyricsFileNameLong, lyricsFileNameLrc, lyricsFileNameLrcLong = getLyricsFileNames(songFilename)
-	if exists(lyricsFileNameLong):
-		with open(lyricsFileNameLong, "r") as file:
-			lyrics = file.read()
-		lyricsFileActive = lyricsFileNameLong
-	else:  # first fallback
-		if exists(lyricsFileName):
-			with open(lyricsFileName, "r") as file:
-				lyrics = file.read()
-			lyricsFileActive = lyricsFileName
-		else:  # and second fallback
-			if exists(lyricsFileNameLrcLong):
-				with open(lyricsFileNameLrcLong, "r") as file:
-					lyrics = file.read()
-				lyricsFileActive = lyricsFileNameLrcLong
-			else:  # final fallback
-				if exists(lyricsFileNameLrc):
-					with open(lyricsFileNameLrc, "r") as file:
-						lyrics = file.read()
-					lyricsFileActive = lyricsFileNameLrc
-				else:
-					LOG('YampLyricsFunctions: searchLyricsfromFiles: None of the files found: "%s", "%s", "%s", "%s"' % (lyricsFileNameLong, lyricsFileName, lyricsFileNameLrcLong, lyricsFileNameLrc), 'err')
-	if len(lyrics):
-		foundPrio = prio
-	return lyrics, lyricsFileActive, foundPrio
+	for filename in (lyricsFileNameLong, lyricsFileName, lyricsFileNameLrcLong, lyricsFileNameLrc):
+		if isfile(filename):
+			try:
+				lyrics = readTextFile(filename)
+				return lyrics, filename, prio if lyrics else foundPrio
+			except OSError as e:
+				LOG(f"YampLyricsFunctions: searchLyricsfromFiles: {e}", "err")
+	return "", "", foundPrio
+
 
 # get Lyrics from ID3 (mp3, flac, m4a, mp4)
-
-
 def getLyricsID3(songFilename, foundPrio):
-	if config.plugins.yampmusicplayer.prioLyrics1.value == 'lyricsID3':
-		prio = 1
-	elif config.plugins.yampmusicplayer.prioLyrics2.value == 'lyricsID3':
-		prio = 2
-	elif config.plugins.yampmusicplayer.prioLyrics3.value == 'lyricsID3':
-		prio = 3
-	elif config.plugins.yampmusicplayer.prioLyrics4.value == 'lyricsID3':
-		prio = 4
-	else:
-		return '', LYRICSS_NO, foundPrio
-	lyrics = ''
+	prio = getLyricsPrio("lyricsID3")
+	if prio is None or foundPrio < prio:  # not wanted or already found with higher priority
+		return "", LYRICSS_NO, foundPrio
+	lyrics = ""
 	pixNumLyrics = LYRICSS_NO
-	if foundPrio < prio:
-		return '', LYRICSS_NO, foundPrio  # already found with higher priority
-	if songFilename.lower().endswith(".mp3"):
-		# Lyrics search mp3
-		try:
-			audio = ID3(songFilename)
-		except Exception:
-			audio = None
-		if audio:
-			for frame in audio.values():
-				if frame.FrameID == "USLT":
-					lyrics = frame.text.replace("\r\n", "\n").replace("\r", "\n")
-					pixNumLyrics = LYRICSS_MP3
-					foundPrio = prio
-					break
-			return lyrics, pixNumLyrics, foundPrio
-	elif songFilename.lower().endswith(".m4a") or songFilename.lower().endswith(".mp4"):
-		f = {}
-		try:
-			f = File(songFilename)
-		except Exception as e:
-			LOG('YampLyricsScreen:searchId3_m4a: mutagen: EXCEPT: ' + str(e), 'err')
-		try:
-			for key in f.keys():
-				if key.endswith('lyr'):
-					lyrics = f[key][0].replace("\r\n", "\n").replace("\r", "\n")
-					if songFilename.lower().endswith(".mp4"):
-						pixNumLyrics = LYRICSS_MP4
-					else:
-						pixNumLyrics = LYRICSS_M4A
-					foundPrio = prio
-		except Exception as e:
-			LOG('YampLyricsScreen:searchId3mp4m4a: key: EXCEPT: ' + str(e), 'err')
-		return lyrics, pixNumLyrics, foundPrio
-	elif songFilename.lower().endswith(".flac"):
-		# Lyrics search flac
-		try:
-			flacInfo = FLAC(songFilename)
-		except Exception:
-			flacInfo = None
-		try:
-			if flacInfo:
-				text = ""
-				if 'lyrics' in flacInfo:
-					text = flacInfo['lyrics']
-					lyrics = text[0]
-					lyrics = lyrics.replace("\r\n", "\n").replace("\r", "\n")
-					pixNumLyrics = LYRICSS_FLAC
-					foundPrio = prio
-		except Exception as e:
-			LOG('YampLyricsFunctions: getLyricsID3: FLAC: FlacInfo EXCEPT: ' + str(e), 'err')
-	return lyrics, pixNumLyrics, foundPrio
+	ext = splitext(songFilename)[1].lower()
+	try:
+		if ext == ".mp3":
+			lyrics = next((x.text for x in ID3(songFilename).getall("USLT") if x.text), "")
+			pixNumLyrics = LYRICSS_MP3
+		elif ext in (".m4a", ".mp4"):
+			lyrics = MP4(songFilename).get("\xa9lyr", [""])[0]
+			pixNumLyrics = LYRICSS_MP4 if ext == ".mp4" else LYRICSS_M4A
+		elif ext == ".flac":
+			lyrics = FLAC(songFilename).get("lyrics", [""])[0]
+			pixNumLyrics = LYRICSS_FLAC
+	except Exception as e:  # no tag or a broken one
+		LOG(f"YampLyricsFunctions: getLyricsID3: {songFilename}: {e}", "all")
+	if not lyrics:
+		return "", LYRICSS_NO, foundPrio
+	return lyrics.replace("\r\n", "\n").replace("\r", "\n"), pixNumLyrics, prio
 
 
-def textToList(text):
-	textLines = []
-	tStamp = []
-	tStampmsecs90 = []
-	tStampMin = -1
-	lyrics = ''
-	try:
-		textLines = text.split('\n')
-	except Exception as e:
-		LOG('YampLyricsFunctions: textToList: text.split: EXCEPT: ' + str(e), 'err')
-	try:
-		for line in textLines:
-			tx = ''
-			timeStamp = findall(r'\[\d+:\d+.?\d*\]', line)
-			if len(timeStamp):
-				tx = timeStamp[len(timeStamp) - 1]
-			else:
-				tx = '[00:00.00]'
-			if len(tx) == 7 and tx[6] == ']':  # assuming milliseconds missing: [xx:yy]
-				tx = tx[:6] + '.00]'
-			tStamp.append(tx)
-			minutes = int(tx[1:3])
-			seconds = float(tx[4:9])
-			posMsec90 = int(((minutes * 60.0 + seconds) * 1000.0) * 90.0)
-			tStampmsecs90.append(posMsec90)
-			if posMsec90 > 0 and posMsec90 < tStampMin or tStampMin == -1:
-				tStampMin = posMsec90
-	except Exception as e:
-		LOG('YampLyricsFunctions: textToList: timeStamp: EXCEPT: ' + str(e), 'err')
-	try:
-		textLines = sub(r'\[\d+:\d+.?\d*\]', '', text)  # remove leading timecode [00:00.00]
-		textLines = textLines.split('\n')
-	except Exception as e:
-		LOG('YampLyricsFunctions: textToList: sub: EXCEPT: ' + str(e), 'err')
-	return tStamp, tStampmsecs90, textLines, tStampMin
+def getTimeStamp(milliseconds):
+	return "[%02d:%05.2f]" % (milliseconds // 60000, milliseconds % 60000 // 10 / 100)
+
+
+def textToList(text):  # the time stamps as text and in 1/90000 seconds, the lines without them
+	blocks = [(0, [])]  # a line with a time stamp and the lines without one after it
+	for line in text.split("\n"):
+		stamps = TIMESTAMP.findall(line)
+		lineText = TIMESTAMP.sub("", line)
+		for first, second, third, fraction in stamps:  # several time stamps: the line is sung several times
+			seconds = int(first) * 60 + int(second)
+			if third:
+				seconds = seconds * 60 + int(third)
+			milliseconds = seconds * 1000 + int(fraction[:3].ljust(3, "0"))
+			blocks.append((milliseconds, [(milliseconds, lineText)]))
+		if not stamps:
+			blocks[-1][1].append((0, lineText))
+	entries = [y for x in sorted(blocks, key=lambda x: x[0]) for y in x[1]]
+	return [getTimeStamp(x[0]) for x in entries], [x[0] * 90 for x in entries], [x[1] for x in entries]
 
 
 def getLyricsFileNames(songFilepathExt):
 	title, album, genre, artist, albumartist, date, length, tracknr, strBitrate = readID3Infos(songFilepathExt)
-	songFilepath = splitext(songFilepathExt)[0]
-	songFilepathSplit = songFilepath.split('/')
-	titleFromFileName = songFilepathSplit[-1].replace('/', '_')
-	artist = artist.replace('/', '_').upper()
-	artist = artist.replace(':', '_').upper()
-	album = album.replace('/', '_').upper()
-	album = album.replace(':', '_').upper()
-	lyricsFileName = titleFromFileName + '.txt'
-	lyricsFileNameLrc = titleFromFileName + '.lrc'
-	lyricsFileNameLong = artist + ' - ' + album + ' - ' + titleFromFileName + '.txt'
-	lyricsFileNameLrcLong = artist + ' - ' + album + ' - ' + titleFromFileName + '.lrc'
-	if config.plugins.yampmusicplayer.useSingleLyricsPath.value:
-		lyricsFileName = join(config.plugins.yampmusicplayer.lyricsPath.value, lyricsFileName)
-		lyricsFileNameLong = join(config.plugins.yampmusicplayer.lyricsPath.value, lyricsFileNameLong)
-		lyricsFileNameLrc = join(config.plugins.yampmusicplayer.lyricsPath.value, lyricsFileNameLrc)
-		lyricsFileNameLrcLong = join(config.plugins.yampmusicplayer.lyricsPath.value, lyricsFileNameLrcLong)
-	else:
-		lyricsFileName = splitext(songFilepathExt)[0] + ".txt"
-		lyricsFileNameLong = dirname(songFilepathExt) + '/' + lyricsFileNameLong
-		lyricsFileNameLrc = splitext(songFilepathExt)[0] + ".lrc"
-		lyricsFileNameLrcLong = dirname(songFilepathExt) + '/' + lyricsFileNameLrcLong
-	return (lyricsFileName, lyricsFileNameLong, lyricsFileNameLrc, lyricsFileNameLrcLong)
+	settings = config.plugins.yampmusicplayer
+	directory = settings.lyricsPath.value if settings.useSingleLyricsPath.value else dirname(songFilepathExt)
+	titleFromFileName = splitext(basename(songFilepathExt))[0]
+	artist, album = (sub("[/:]", "_", x).upper() for x in (artist, album))
+	name = join(directory, titleFromFileName)
+	nameLong = join(directory, f"{artist} - {album} - {titleFromFileName}")
+	return f"{name}.txt", f"{nameLong}.txt", f"{name}.lrc", f"{nameLong}.lrc"
 
 
-def delLyricsLine(idx, tiStampMsec90, tiStamp, txtLines):
-	try:
-		tiStampMsec90.pop(idx)
-		tiStamp.pop(idx)
-		txtLines.pop(idx)
-	except Exception as e:
-		LOG('YampLyricsFunctions: delLyricsLine: EXCEPT: ' + str(e), 'err')
-
-
-def addTimeOffset(offsetMsec, tiStampMsec90, tiStamp):
-	try:
-		offsetMsec90 = offsetMsec * 90
-		for idx in range(len(tiStampMsec90)):
-			if tiStampMsec90[idx] > 0:
-				tiStampMsec90[idx] = tiStampMsec90[idx] + offsetMsec90
-				if tiStampMsec90[idx] < 0:
-					tiStampMsec90[idx] = 90
-				milliseconds = (tiStampMsec90[idx] / 90)
-				if milliseconds < 0:
-					milliseconds = 0
-				minutes = milliseconds / 60000
-				seconds = (milliseconds % 60000) / 1000.0
-				tiStamp[idx] = '[%02d:%05.2f]' % (minutes, seconds)
-	except Exception as e:
-		LOG('YampLyricsFunctions: addTimeOffset: EXCEPT: ' + str(e), 'err')
+def addTimeOffset(milliseconds, tiStampMsec90, tiStamp):
+	for i, x in enumerate(tiStampMsec90):
+		if x > 0:
+			tiStampMsec90[i] = max(900, x + milliseconds * 90)
+			tiStamp[i] = getTimeStamp(tiStampMsec90[i] // 90)
 
 
 def lyricsClean(text):
-	try:
-		text = sub(r'\[ar:.*\]', '', text)  # remove artist string [ar:xxx]
-		text = sub(r'\[ti:.*\]', '', text)  # remove title string [ti:xxx]
-		text = sub(r'\[offset:.*\]', '', text)  # remove offset string [ofset:xxx]
-		text = sub(r'\[Offset:.*\]', '', text)  # remove offset string [ofset:xxx]
-		text = sub(r'\[ap:.*\]', '', text)  # remove ap string [ap:xxx]
-		text = sub(r'\[al:.*\]', '', text)  # remove al string [al:xxx]
-		text = sub(r'\[by:.*\]', '', text)  # remove by string [by:xxx]
-		text = sub(r'<!--.*-->', '', text)  # remove xml comment
-		text = sub(r'<script.*/script>', '', text)  # remove xml script
-		text = text.replace('</em>', '')  # remove xml em class end
-		text = sub(r'<em class=.*>', '', text)  # remove xml em class
-		text = text.strip()  # remove empty lines at beginning / end
-	except Exception as e:
-		LOG('YampLyricsFunctions: LyricsClean: text: EXCEPT: ' + str(e), 'err')
-	return text
+	text = sub(r"(?im)^\s*\[(?:al|ap|ar|au|by|la|length|offset|re|ti|tool|ve|#)\s*:.*\][ \t]*$", "", text)  # tags of lrc files
+	text = sub(r"(?s)<!--.*?-->|<script.*?</script>|</?em\b.*?>", "", text)  # remains of web pages
+	return text.strip()  # remove empty lines at beginning / end

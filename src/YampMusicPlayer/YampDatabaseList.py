@@ -22,33 +22,81 @@
 from enigma import eListboxPythonMultiContent, eListbox, fontRenderClass, RT_VALIGN_TOP, RT_VALIGN_CENTER, RT_VALIGN_BOTTOM, RT_HALIGN_LEFT, RT_HALIGN_RIGHT, RT_HALIGN_CENTER
 from Components.GUIComponent import GUIComponent
 from Components.MultiContent import MultiContentEntryText
-from skin import parseFont, parseColor
+from skin import parseColor
 from .YampSkin import YampListSkin
-from .myLogger import LOG
 
 
-class YampDatabaseList(GUIComponent):
-	def __init__(self, enableWrapAround=True):
+class YampEntryList(GUIComponent):  # list of objects, subclasses draw them with buildEntry()
+	GUI_WIDGET = eListbox
+
+	def __init__(self, enableWrapAround):
 		GUIComponent.__init__(self)
-		try:  # !!!evtl. noch andere Vorgaben fuer FHD
-			self.itemFont0 = parseFont("Regular;18", ((1, 1), (1, 1)))
-			self.itemFont1 = parseFont("Regular;16", ((1, 1), (1, 1)))
-			self.myItemHeight = 23
-		except Exception:
-			LOG('YampDatabaseList: init: setDefaults:  EXCEPT', 'err')
 		self.list = []
-		self.mode = 0
-		self.lines = 1
-		self.title = ""
 		self.onSelectionChanged = []
 		self.enableWrapAround = enableWrapAround
 		self.l = eListboxPythonMultiContent()
-		try:
-			self.l.setBuildFunc(self.buildEntry)
-		except Exception as e:
-			LOG('YampDatabaseList:__init__:setBuildFunc: EXCEPT: ' + str(e), 'err')
+		self.l.setBuildFunc(self.buildEntry)
 
-	GUI_WIDGET = eListbox
+	def postWidgetCreate(self, instance):
+		instance.setContent(self.l)
+		instance.selectionChanged.get().append(self.selectionChanged)
+		if self.enableWrapAround:
+			self.instance.setWrapAround(True)
+
+	def preWidgetRemove(self, instance):
+		instance.setContent(None)
+		instance.selectionChanged.get().remove(self.selectionChanged)
+
+	def selectionChanged(self):
+		for f in self.onSelectionChanged:
+			f()
+
+	def updateList(self):
+		self.l.setList(self.list)
+
+	def moveToIndex(self, index):
+		self.instance.moveSelectionTo(index)
+
+	def append(self, item):
+		self.list.append((item,))
+
+	def selectionEnabled(self, enabled):
+		if self.instance is not None:
+			self.instance.setSelectionEnable(enabled)
+
+	def pageUp(self):
+		if self.instance is not None:
+			self.instance.moveSelection(self.instance.pageUp)
+
+	def pageDown(self):
+		if self.instance is not None:
+			self.instance.moveSelection(self.instance.pageDown)
+
+	def up(self):
+		if self.instance is not None:
+			self.instance.moveSelection(self.instance.moveUp)
+
+	def down(self):
+		if self.instance is not None:
+			self.instance.moveSelection(self.instance.moveDown)
+
+	def getSelection(self):
+		return self.l.getCurrentSelection() and self.l.getCurrentSelection()[0]
+
+	def getSelectionIndex(self):
+		return self.l.getCurrentSelectionIndex()
+
+	def __len__(self):
+		return len(self.list)
+
+
+class YampDatabaseList(YampEntryList):
+	def __init__(self, enableWrapAround=True):
+		YampEntryList.__init__(self, enableWrapAround)
+		self.mode = 0
+		self.lines = 1
+		self.title = ""
+
 	DEFAULTS = {
 		"itemSizeLine1": "", "itemHeightLine2": "", "itemPosLine1": "", "itemPosLine2": "",
 		"itemWidthLine1R": "80", "itemWidthLine2R": "150", "itemVAlignLine1": "top", "itemVAlignLine2": "top",
@@ -120,55 +168,6 @@ class YampDatabaseList(GUIComponent):
 		self.colorSelLine2 = self.getColor(values["itemColorSelLine2"])
 		return GUIComponent.applySkin(self, desktop, parent)
 
-	def postWidgetCreate(self, instance):
-		instance.setContent(self.l)
-		instance.selectionChanged.get().append(self.selectionChanged)
-		if self.enableWrapAround:
-			self.instance.setWrapAround(True)
-
-	def preWidgetRemove(self, instance):
-		instance.setContent(None)
-		instance.selectionChanged.get().remove(self.selectionChanged)
-
-	def selectionChanged(self):
-		for f in self.onSelectionChanged:
-			f()
-
-	def updateList(self):
-		self.l.setList(self.list)
-
-	def moveToIndex(self, index):
-		self.instance.moveSelectionTo(index)
-
-	def append(self, item):
-		self.list.append((item,))
-
-	def selectionEnabled(self, enabled):
-		if self.instance is not None:
-			self.instance.setSelectionEnable(enabled)
-
-	def pageUp(self):
-		if self.instance is not None:
-			self.instance.moveSelection(self.instance.pageUp)
-
-	def pageDown(self):
-		if self.instance is not None:
-			self.instance.moveSelection(self.instance.pageDown)
-
-	def up(self):
-		if self.instance is not None:
-			self.instance.moveSelection(self.instance.moveUp)
-
-	def down(self):
-		if self.instance is not None:
-			self.instance.moveSelection(self.instance.moveDown)
-
-	def getSelection(self):
-		return self.l.getCurrentSelection() and self.l.getCurrentSelection()[0]
-
-	def getSelectionIndex(self):
-		return self.l.getCurrentSelectionIndex()
-
 	def getDatabaseList(self):
 		return self.list
 
@@ -188,9 +187,6 @@ class YampDatabaseList(GUIComponent):
 
 	def setTitle(self, title):
 		self.title = title
-
-	def __len__(self):
-		return len(self.list)
 
 	def getColor(self, colString):
 		try:

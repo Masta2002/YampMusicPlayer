@@ -21,34 +21,28 @@
 # Player for ideas and code snippets
 #
 #######################################################################
-# TYPES OF LOGGING:
-# spe : Coversuche
-# spe2: Bildschirmschoner checks
-# spe3:
-# spe4:
 
 from base64 import b64decode
 from datetime import datetime
 from io import BytesIO
 from itertools import zip_longest
-from mutagen.flac import error as FLACError, FLAC, Picture
+from mutagen.flac import FLAC, Picture
 from mutagen.id3 import ID3
 from mutagen.mp4 import MP4
 from mutagen.oggvorbis import OggVorbis
-from os import access, listdir, makedirs, R_OK, remove, stat, W_OK, walk
+from os import access, listdir, makedirs, remove, scandir, stat, W_OK, walk
 from os.path import basename, dirname, exists, isdir, isfile, join, splitext
 from PIL import Image
 from random import shuffle
 from re import compile, I, split, sub
 from shutil import copyfile
-from sqlite3 import connect, IntegrityError, Row
-from threading import Lock, Thread
-from time import strftime, time
-from traceback import print_exc
+from sqlite3 import connect, DatabaseError
+from threading import Thread
+from time import monotonic, strftime, time
 from urllib.parse import quote, quote_plus
 import xml.etree.ElementTree as xmlET
 
-from enigma import ePythonMessagePump, eServiceCenter, eServiceReference, eTimer, iPlayableService, iServiceInformation
+from enigma import ePythonMessagePump, eServiceReference, eTimer, iPlayableService, iServiceInformation
 
 from Components.ActionMap import ActionMap, HelpableActionMap
 from Components.config import config, configfile
@@ -68,13 +62,13 @@ from Tools.Directories import resolveFilename, SCOPE_CONFIG
 
 from . import _, __version__
 from .myLogger import LOG
-from .YampBoxDisplay import YampLCDRunningScreenV33, YampLCDScreenV33
-from .YampCommonFunctions import isSameName, loadUrl, readID3Infos
+from .YampBoxDisplay import YampLcdText
+from .YampCommonFunctions import isSameName, loadUrl, readID3Infos, readTextFile
 from .YampConfig import YampConfigScreenV33
 from .YampDatabaseList import DblistEntryComponent, DblistStackEntry, YampDatabaseList
 from .YampFileFunctions import readRcButtonTexts, writeLcd, writeLcdRunning
 from .YampFileList import YampFileList
-from .YampGlobals import ALBUMLIST, ALBUMTITLELIST, ARTISTALBUMLIST, ARTISTLIST, ARTISTTITLELIST, COVER_MAXINDEX, COVERS_ALB, COVERS_DIRANY, COVERS_FLAC, COVERS_ONLINE, COVERS_M4A, COVERS_MP3, COVERS_MP4, COVERS_NO, COVERS_OGG, COVERS_TITLE, DATEALBUMLIST, DATELIST, DATETITLELIST, FANARTTVAPPAPIFILE, GENREALBUMLIST, GENRELIST, GENRETITLELIST, LYRICSS_NO, MENULIST, minList, PLAYLISTLIST, SEARCHALBUMLIST, SEARCHALBUMTITLELIST, SEARCHARTISTLIST, SEARCHARTISTTITLELIST, SEARCHDATELIST, SEARCHFILELIST, SEARCHGENRELIST, SEARCHPLAYLISTLIST, SEARCHTITLELIST, secList, STATE_NONE, STATE_PAUSE, STATE_PLAY, STATE_STOP, THREAD_FINISHED, THREAD_WORKING, TITLELIST, yampDir, yampTitlecaseNochange
+from .YampGlobals import ALBUMLIST, ALBUMTITLELIST, ARTISTALBUMLIST, ARTISTLIST, ARTISTTITLELIST, COVER_EXTENSIONS, COVER_MAXINDEX, COVERS_ALB, COVERS_DIRANY, COVERS_FLAC, COVERS_ONLINE, COVERS_M4A, COVERS_MP3, COVERS_MP4, COVERS_NO, COVERS_OGG, COVERS_TITLE, DATEALBUMLIST, DATELIST, DATETITLELIST, GENREALBUMLIST, GENRELIST, GENRETITLELIST, LYRICSS_NO, MEDIA_EXTENSIONS, MENULIST, PLAYLIST_EXTENSIONS, PLAYLISTLIST, SEARCHALBUMLIST, SEARCHALBUMTITLELIST, SEARCHARTISTLIST, SEARCHARTISTTITLELIST, SEARCHDATELIST, SEARCHFILELIST, SEARCHGENRELIST, SEARCHPLAYLISTLIST, SEARCHTITLELIST, STATE_NONE, STATE_PAUSE, STATE_PLAY, STATE_STOP, THREAD_FINISHED, THREAD_WORKING, TITLELIST, yampDir, yampTitlecaseNochange
 from .YampHelp import YampHelpScreenV33
 from .YampLyrics import YampLyricsScreenV33
 from .YampLyricsFunctions import getLyricsID3, searchLyricsfromFiles, textToList
@@ -82,11 +76,11 @@ from .YampPixmaps import YampCoverArtPixmap, YampScreenSaver
 from .YampPlayList import YampPlayList
 from .YampPlaylistParsers import YampParserE2pls, YampParserM3u, YampParserPls
 from .YampSettings import dirExcludeOptions
-from .YampSkin import getSkinFile, isHdSkin, readSkin
+from .YampSkin import getSkinFile, readSkin, YampClock
 from .YampVideoSpecial import YampVideoLyricsV33, YampVideoTitleV33
 
 YAMPVERSION = f"V {__version__}"
-VERSIONDATE = 20240322
+VERSIONDATE = 20261228
 DOWNLOADBASETIME = 125
 FANARTDLTIMEMUL = 48
 FANARTDLTIMEPERSONALMUL = 4
@@ -94,31 +88,22 @@ FANARTDLTIME = DOWNLOADBASETIME * FANARTDLTIMEMUL
 FANARTDLTIMEPERSONAL = DOWNLOADBASETIME * FANARTDLTIMEPERSONALMUL
 FANARTTVPERSAPIFILE = resolveFilename(SCOPE_CONFIG, "YampFanarttvPersonalApi.key")
 INFOBARTEXTLIST = ('n/a', '   ', ' - ', ' . ')
-COVER_EXTENSIONS = [".jpg", ".jpeg", ".png", ".webp", ".gif"]
+
 AUDIO_EXTENSIONS = (".mp2", ".mp3", ".wav", ".ogg", ".flac", ".m4a", ".wma")
 COVER_MINSIZE = 500
+PLAYLISTSERVICES = " ".join(f"4098:{x[1:]}" for x in PLAYLIST_EXTENSIONS)
+TITLESOFCATEGORY = {  # list with the titles of an entry
+	ARTISTLIST: (ARTISTTITLELIST, "artistID"), SEARCHARTISTLIST: (ARTISTTITLELIST, "artistID"),
+	ALBUMLIST: (ALBUMTITLELIST, "albumID"), ARTISTALBUMLIST: (ALBUMTITLELIST, "albumID"), GENREALBUMLIST: (ALBUMTITLELIST, "albumID"), DATEALBUMLIST: (ALBUMTITLELIST, "albumID"), SEARCHALBUMLIST: (ALBUMTITLELIST, "albumID"),
+	GENRELIST: (GENRETITLELIST, "genreID"), SEARCHGENRELIST: (GENRETITLELIST, "genreID"),
+	DATELIST: (DATETITLELIST, "dateID"), SEARCHDATELIST: (DATETITLELIST, "dateID"),
+}
+DB_ERROR, DB_EMPTY, DB_OK, DB_UPGRADED = range(4)
 ALBUMCOVERNAMES = ("albumcover", "folder", "cover", "front")  # in this order
-selectedDirExcludeValue = 0
 
 
-def checkAttributes(element, NameText, searchText):
-	check = False
-	if element.skinAttributes is not None:
-		for (attrib, value) in element.skinAttributes:
-			try:
-				if attrib == NameText and value == searchText:
-					check = True
-			except Exception as e:
-				LOG('YampScreen: checkAttributes: if ATTR: EXCEPT %s' % (str(e)), 'err')
-	return check
-
-# The YAMP main screen class - needs minimum a HD skin (minimum 1280x720)
-
-
-class YampScreenV33(Screen, InfoBarBase, InfoBarSeek, InfoBarNotifications, HelpableScreen):
-# @classmethod
+class YampScreenV33(YampLcdText, Screen, YampClock, InfoBarBase, InfoBarSeek, InfoBarNotifications, HelpableScreen):
 	def __init__(self, session):
-		global selectedDirExcludeValue
 		global yampTitlecaseNochange
 		self.setLogFiles()
 		self.createPaths()
@@ -128,9 +113,7 @@ class YampScreenV33(Screen, InfoBarBase, InfoBarSeek, InfoBarNotifications, Help
 			LOG('YampScreen: Init: create coverlcd.png: EXCEPT: %s' % (str(e)), 'err')
 		Screen.__init__(self, session)
 		self.memlog = config.plugins.yampmusicplayer.yampDebugMemory.value
-		selectedDirExcludeValue = int(config.plugins.yampmusicplayer.dbExcludeDir.value)
 		self.skin = readSkin("Yamp.xml")
-		self.hdSkin = isHdSkin(self.skin)
 		InfoBarBase.__init__(self)
 		InfoBarNotifications.__init__(self)
 		HelpableScreen.__init__(self)
@@ -139,7 +122,6 @@ class YampScreenV33(Screen, InfoBarBase, InfoBarSeek, InfoBarNotifications, Help
 		self.isVideoFullScreen = False
 		self.lyrics = ''
 		self.lyricsKarMsgboxShow = True
-		self.LcdText = ""
 		self.videoPreviewOn = False
 		self.setTVOptions()
 		self.session = session
@@ -151,15 +133,9 @@ class YampScreenV33(Screen, InfoBarBase, InfoBarSeek, InfoBarNotifications, Help
 		self.addPlaylistParser(YampParserPls, ".pls")
 		self.addPlaylistParser(YampParserE2pls, ".e2pls")
 		self.playedSec = 0
-		self.totalSec = 0
-		self.totalMin = 0
 		startingDir = config.plugins.yampmusicplayer.musicFilePath.value
-		self.filelist = YampFileList(startingDir, matchingPattern=r"(?i)^.*\.(mp2|mp3|ogg|ts|wav|m3u|pls|e2pls|mpg|vob|avi|divx|m4v|mkv|mp4|m4a|dat|flac|mov|m2ts)", showDirectories=True, showFiles=True, useServiceRef=True, enableWrapAround=True, additionalExtensions="4098:m3u 4098:e2pls 4098:pls")
-		try:  # for blank video only
-			startingDir2 = '/usr/lib/enigma2/python/Plugins/Extensions/YampMusicPlayer/common/'
-			self.filelistint = YampFileList(startingDir2, matchingPattern=r"(?i)^.*\.(mp4)", showDirectories=False, showFiles=True, useServiceRef=True, enableWrapAround=False, additionalExtensions="4098:m3u 4098:e2pls 4098:pls")
-		except Exception as e:
-			LOG('YampScreen: Init: filelistint: EXCEPT: %s' % (str(e)), 'err')
+		pattern = r"(?i)\.(%s)$" % "|".join(x[1:] for x in MEDIA_EXTENSIONS)
+		self.filelist = YampFileList(startingDir, matchingPattern=pattern, useServiceRef=True, enableWrapAround=True, additionalExtensions=PLAYLISTSERVICES)
 		self["filelist"] = self.filelist
 		self.dblist = YampDatabaseList()
 		self["dblist"] = self.dblist
@@ -236,9 +212,6 @@ class YampScreenV33(Screen, InfoBarBase, InfoBarSeek, InfoBarNotifications, Help
 		self.karaokeTime = 250  # update time Karaoke line (ms)
 		self.karaokeMaxtimeTimer = eTimer()
 		self.karaokeMaxtimeTimer.callback.append(self.karaokeMaxtimeTimeout)
-		self.AlbumPath = ""
-		self.AlbumArtist = ""
-		self.AlbumTitle = ""
 		self.dbUpgradeInfo331 = 0
 		self.dbUpgradeInfo332 = 0
 
@@ -318,9 +291,7 @@ class YampScreenV33(Screen, InfoBarBase, InfoBarSeek, InfoBarNotifications, Help
 		self.jumpBwLongActive = False
 		self.previousPressed = False
 		self.dbStack = []  # for navigation in the database list
-		self.dbTitleList = []
-		self.dbArtistList = []
-		self.dbAlbumList = []
+		self.dbCache = {}  # entries of the long lists
 		self.databaseChanged = True
 		self.currTitle = ""
 		self.currArtist = ""
@@ -331,9 +302,6 @@ class YampScreenV33(Screen, InfoBarBase, InfoBarSeek, InfoBarNotifications, Help
 		self.currYear = ""
 		self.currDate = ""
 		self.currBitRate = ""
-		self.oldTitle = ""
-		self.oldArtist = ""
-		self.oldAlbum = ""
 		self.nextsongtitle = ""
 		self.nextSongDisplay = ""
 		self.previousIsVideo = False
@@ -341,8 +309,16 @@ class YampScreenV33(Screen, InfoBarBase, InfoBarSeek, InfoBarNotifications, Help
 		self.slidePath = ""
 		self.ownSlides = []
 		self.ownSlidesSource = None
-		self.songLengths = {}
-		self.screenSaverOn = True
+		self.songLengths = {}  # seconds of the titles seen so far
+		self.playlistLengths = []  # seconds of the titles in the playlist
+		self.totalRemaining = 0
+		self.infoPath = ""  # the title or directory whose information is shown
+		self.stoppedChecks = 0  # checkEOF: playback position without change
+		self.positionMoves = False  # some images always report the same position for audio files
+		self.useClock = False  # then the own clock is used
+		self.clockPosition = 0  # own playing time in 1/90000 seconds up to clockStart
+		self.clockStart = 0  # monotonic() of the last start, 0 = stopped
+		self.playlistLoaded = False
 		self.screenSaverActive = False
 		self.slideShowPaused = False
 		self.playerState = STATE_NONE
@@ -388,23 +364,17 @@ class YampScreenV33(Screen, InfoBarBase, InfoBarSeek, InfoBarNotifications, Help
 		self["playLen"] = Label("00:00:00")
 		self["txtPlayLenRem"] = Label(_("remaining:"))
 		self["playLenRem"] = Label("00:00:00")
-		self.videoScreenActive = False
-		self.videoLyricsScreenActive = False
 		self.__event_tracker = ServiceEventTracker(screen=self, eventmap={
 				iPlayableService.evUpdatedInfo: self.__evUpdatedInfo,
 				iPlayableService.evUser + 10: self.__evAudioDecodeError,
 				iPlayableService.evUser + 11: self.__evVideoDecodeError,
 				iPlayableService.evUser + 12: self.__evPluginError,
 			})
-		textfile = join(yampDir, 'NoTitlecase.txt')
-		if exists(textfile):
-			with open(textfile, 'r') as f:
-				yampTitlecaseNochange = f.read().splitlines()
-			for idx in reversed(range(len(yampTitlecaseNochange))):
-				if yampTitlecaseNochange[idx].startswith('#') or yampTitlecaseNochange[idx].startswith('\t'):
-					yampTitlecaseNochange.pop(idx)
-		else:
-			LOG('YampScreenV33: __init__: File not found: "%s"' % textfile, 'err')
+		try:
+			with open(join(yampDir, "NoTitlecase.txt"), encoding="utf-8") as f:
+				yampTitlecaseNochange = [x for x in f.read().splitlines() if x and not x.startswith(("#", "\t"))]
+		except (OSError, ValueError) as e:
+			LOG(f"YampScreenV33: __init__: {e}", "err")
 
 	def setLogFiles(self):
 		self.logpath = config.plugins.yampmusicplayer.debugPath.value
@@ -423,18 +393,14 @@ class YampScreenV33(Screen, InfoBarBase, InfoBarSeek, InfoBarNotifications, Help
 	def setTVOptions(self):
 		showTvConfig = config.plugins.yampmusicplayer.yampShowTV.value
 		self.TvOff = showTvConfig == 'no'
-		self.TvAudioStart = showTvConfig == 'AudioStart'
 		self.TvStart = showTvConfig == 'AudioPicStart'
 		self.TvAudio = showTvConfig == 'Audio'
 		self.Tv = showTvConfig == 'AudioPic'
 
 	def key5Actions(self):
-		try:
-			self.playlist.moveToIndex(self.playlist.getCurrentIndex())
+		if self.playlist.getPlayingIndex() >= 0:
+			self.playlist.moveToIndex(self.playlist.getPlayingIndex())
 			self.updatePlaylistInfo()
-			self.calcRemainPlaylist()
-		except Exception:
-			pass
 
 	def isOldCustomSkin(self):  # own skin without the file for the actual version
 		skin = config.plugins.yampmusicplayer.yampSkin.value
@@ -470,11 +436,7 @@ class YampScreenV33(Screen, InfoBarBase, InfoBarSeek, InfoBarNotifications, Help
 			self.showHideVideoPreview(False)  # layout finished
 		except Exception as e:
 			LOG('YampScreen: layoutFinished: showHideVideoPreview: EXCEPT: %s' % (str(e)), 'err')
-		dbupgradev33 = dbUpgradeV33()
-		if dbupgradev33 and dbupgradev33 > 0:
-			clearDatabase()  # empty or problem on upgrade -> delete and create new
-		self.dbUpgradeInfo331 = dbUpgradeV331()
-		self.dbUpgradeInfo332 = dbUpgradeV332()
+		self.dbUpgradeInfo331, self.dbUpgradeInfo332 = prepareDatabase()
 		self["fanartdownload"].hide()
 		self["downloadBackground"].hide()
 		self.currDblist = DblistStackEntry()
@@ -518,33 +480,18 @@ class YampScreenV33(Screen, InfoBarBase, InfoBarSeek, InfoBarNotifications, Help
 		except Exception as e:
 			LOG('YampScreen: layoutFinished: infoBarNaReplace: EXCEPT: %s' % (str(e)), 'err')
 		self.searchFanartConfig = config.plugins.yampmusicplayer.searchFanart.value
-		LOG('YampScreen: layoutFinished: before read file: fanarttvPersonalApikey: %s' % (self.fanarttvPersonalApikey), 'all')
-		LOG('YampScreen: layoutFinished: before read file: config fanarttvPersonal: %s' % (config.plugins.yampmusicplayer.fanarttvPersonal.value), 'all')
-		if isfile(FANARTTVAPPAPIFILE):
-			with open(FANARTTVAPPAPIFILE, "r") as f:
-				keyname = f.read().strip()
-			if len(keyname) > 0:
-				self.fanarttvAppApikey = keyname
-			LOG('YampScreen: layoutFinished: read from file: fanarttvAppApikey: %s' % (self.fanarttvAppApikey), 'all')
 		if isfile(FANARTTVPERSAPIFILE):
-			with open(FANARTTVPERSAPIFILE, "r") as f:
+			with open(FANARTTVPERSAPIFILE, encoding="utf-8-sig", errors="replace") as f:
 				keyname = f.read().strip()
-			LOG('YampScreen: layoutFinished: read personal API from file: len: %d keyname: *%s*' % (len(keyname), keyname), 'all')
+			LOG('YampScreen: layoutFinished: read personal API key from file: len: %d' % (len(keyname)), 'all')
 			if len(keyname) > 30:
 				self.fanarttvPersonalApikey = keyname
 				config.plugins.yampmusicplayer.fanarttvPersonal.value = self.fanarttvPersonalApikey
-				LOG('YampScreen: layoutFinished: personal api key written to config from file: %s' % (self.fanarttvPersonalApikey), 'all')
 		self.fanarttvPersonalApikey = config.plugins.yampmusicplayer.fanarttvPersonal.value
 		if self.fanarttvPersonalApikey.strip().startswith('1234567890abcdef'):
 			self.fanarttvPersonalApikey = ''
 		if 'abcdef7890' in self.fanarttvPersonalApikey.strip():
 			self.fanarttvPersonalApikey = ''
-		LOG('YampScreen: layoutFinished: after read file: fanarttvPersonalApikey: %s' % (self.fanarttvPersonalApikey), 'all')
-		LOG('YampScreen: layoutFinished: after read file: config fanarttvPersonal: %s' % (config.plugins.yampmusicplayer.fanarttvPersonal.value), 'all')
-		try:
-			self.filelistint.selectionEnabled(1)
-		except Exception as e:
-			LOG('YampScreen: layoutFinished: filelistint: EXCEPT: %s' % (str(e)), 'err')
 		try:
 			self.findClockElement()
 		except Exception as e:
@@ -563,138 +510,60 @@ class YampScreenV33(Screen, InfoBarBase, InfoBarSeek, InfoBarNotifications, Help
 		self.showHideSlideName(False)
 		self.checkCoverScroll()
 
-	def findClockElement(self):
-		try:
-			for element in self.renderer:
-				if "Converter.ClockToText." in str(vars(element)):
-					if checkAttributes(element, "text", "clockHide"):
-						self.elementClock = element
-					elif checkAttributes(element, "text", "dateHide"):
-						self.elementDate = element
-		except Exception as e:
-			LOG('Yampscreen: findClockElement: EXCEPT: %s' % (str(e)), 'err')
+	def showHideClock(self, mode="Standard"):
+		if mode != "Standard" or not self.screenSaverActive:
+			YampClock.showHideClock(self, mode)
 
-	def showHideClock(self, Modus="Standard"):  # "SS", "Video"
-		try:
-			configSS = config.plugins.yampmusicplayer.showClockSS.value
-			configVid = config.plugins.yampmusicplayer.showClockVideo.value
-			if self.elementClock is not None:
-				if Modus == "Standard" and not self.screenSaverActive:
-					self.elementClock.instance.hide()
-					self["clockBackground"].hide()
-				elif Modus == "SS":
-					if configSS == "no" or configSS == "date" or configSS == "datebg":
-						self.elementClock.instance.hide()
-						self["clockBackground"].hide()
-					elif configSS == "clock" or configSS == "clockdate":
-						self.elementClock.instance.show()
-						self["clockBackground"].hide()
-					elif configSS == "clockbg" or configSS == "clockdatebg":
-						self.elementClock.instance.show()
-						self["clockBackground"].show()
-				elif Modus == "Video":
-					if configVid == "no" or configVid == "date" or configVid == "datebg":
-						self.elementClock.instance.hide()
-						self["clockBackground"].hide()
-					elif configVid == "clock" or configVid == "clockdate":
-						self.elementClock.instance.show()
-						self["clockBackground"].hide()
-					elif configVid == "clockbg" or configVid == "clockdatebg":
-						self.elementClock.instance.show()
-						self["clockBackground"].show()
-			if self.elementDate is not None:
-				if Modus == "Standard" and not self.screenSaverActive:
-					self.elementDate.instance.hide()
-					self["dateBackground"].hide()
-				elif Modus == "SS":
-					if configSS == "no" or configSS == "clock" or configSS == "clockbg":
-						self.elementDate.instance.hide()
-						self["dateBackground"].hide()
-					elif configSS == "date" or configSS == "clockdate":
-						self.elementDate.instance.show()
-						self["dateBackground"].hide()
-					elif configSS == "datebg" or configSS == "clockdatebg":
-						self.elementDate.instance.show()
-						self["dateBackground"].show()
-				elif Modus == "Video":
-					if configVid == "no" or configVid == "clock" or configVid == "clockbg":
-						self.elementDate.instance.hide()
-						self["dateBackground"].hide()
-					elif configVid == "date" or configVid == "clockdate":
-						self.elementDate.instance.show()
-						self["dateBackground"].hide()
-					elif configVid == "datebg" or configVid == "clockdatebg":
-						self.elementDate.instance.show()
-						self["dateBackground"].show()
-						self.elementDate.instance.hide()
-		except Exception as e:
-			LOG('Yampscreen: showHideClock: EXCEPT: %s' % (str(e)), 'err')
+	def movePlaylistEntry(self, number):  # < 0: up
+		self.resetScreenSaverTimer()
+		wrap = config.plugins.yampmusicplayer.wrapMovePlaylist.value
+		if number < 0:
+			self.playlist.moveEntryUpMul(self.playlist.getSelectionIndex(), -number, wrap)
+		else:
+			self.playlist.moveEntryDownMul(self.playlist.getSelectionIndex(), number, wrap)
+		self.playlistChanged()
+
+	def playlistChanged(self):
+		self.playlist.updateList()
+		self.recalcLenListsComplete()
+		self.updatePlaylistInfo()
+		self.updateNextSong()
 
 	def redActions(self):
 		if self.redLongActive:
 			self.redLongActive = False
-		else:
-			if not self.screenSaverActive and not self.isVideoFullScreen:
-				if self.currList == "playlist":
-					self.resetScreenSaverTimer()
-					self.playingMoved = self.playlist.getSelectionIndex() == self.playlist.getCurrentIndex()
-					self.moveEntryLenLists(self.playlist.getSelectionIndex(), -1, config.plugins.yampmusicplayer.wrapMovePlaylist.value)
-					self.playlist.moveEntryUp(self.playlist.getSelectionIndex(), config.plugins.yampmusicplayer.wrapMovePlaylist.value)
-					self.playlist.updateList()
-					self.updatePlaylistInfo()
-					self.updateNextSong()
-				else:
-					if self.currList == "filelist":
-						self.currList = "dblist"
-						if self.databaseChanged:
-							self.updateDbMenuList()
-							self.databaseChanged = False
-					else:  # dblist
-						self.currList = "filelist"
-					self.setLeftContent(self.currList)
-					self.setColorButtons()
-					self.updateLCDInfo()
+		elif not self.screenSaverActive and not self.isVideoFullScreen:
+			if self.currList == "playlist":
+				self.movePlaylistEntry(-1)
+			else:
+				if self.currList == "filelist":
+					self.currList = "dblist"
+					if self.databaseChanged:
+						self.updateDbMenuList()
+						self.databaseChanged = False
+				else:  # dblist
+					self.currList = "filelist"
+				self.setLeftContent(self.currList)
+				self.setColorButtons()
+				self.updateLCDInfo()
 
 	def greenActions(self):
 		if self.greenLongActive:
 			self.greenLongActive = False
-		else:
-			if not self.screenSaverActive and not self.isVideoFullScreen:
-				if self.currList == "playlist":  # playlist
-					self.resetScreenSaverTimer()
-					self.playingMoved = self.playlist.getSelectionIndex() == self.playlist.getCurrentIndex()
-					self.moveEntryLenLists(self.playlist.getSelectionIndex(), 1, config.plugins.yampmusicplayer.wrapMovePlaylist.value)
-					self.playlist.moveEntryDown(self.playlist.getSelectionIndex(), config.plugins.yampmusicplayer.wrapMovePlaylist.value)
-				elif self.currList == "filelist":
+		elif not self.screenSaverActive and not self.isVideoFullScreen:
+			if self.currList == "playlist":
+				self.movePlaylistEntry(1)
+			else:
+				if self.currList == "filelist":
 					if self.filelist.canDescent():
-						self.addDir(self.filelist.getSelection()[0], recursive=False)
+						self.addDir(self.filelist.getFilename(), recursive=False)
 					else:
 						self.addFile()
-					self.playlist.moveToIndex(len(self.playlist) - 1)
-					self.movedown()
-				else:  # dblist
-					navx = self.dblist.getSelection().nav
-					if not navx:
-						mode = self.dblist.mode
-						if mode >= TITLELIST:
-							sref = ServiceReference(self.dblist.getSelection().ref)
-							self.addService(sref.ref, self.dblist.getSelection().title, self.dblist.getSelection().artist)
-							self.playlist.updateList()
-							self.updateNextSong()
-						elif mode in (PLAYLISTLIST, SEARCHPLAYLISTLIST):
-							self.addExtPlaylist(self.dblist.getSelection().filename)
-						elif mode in (ARTISTLIST, SEARCHARTISTLIST):
-							self.addCategory(query=self.dblist.getSelection().artistID)
-						elif mode in (ALBUMLIST, ARTISTALBUMLIST, GENREALBUMLIST, SEARCHALBUMLIST):
-							self.addCategory(query=self.dblist.getSelection().albumID)
-						elif mode in (GENRELIST, SEARCHGENRELIST):
-							self.addCategory(query=self.dblist.getSelection().genreID)
-						self.playlist.moveToIndex(len(self.playlist) - 1)
-						self.movedown()
-				self.recalcLenListsComplete()
-				self.playlist.updateList()
-				self.updatePlaylistInfo()
-				self.updateNextSong()
+				else:
+					self.addDatabaseEntry()
+				self.playlist.moveToIndex(len(self.playlist) - 1)
+				self.movedown()
+				self.playlistChanged()
 
 	def yellowActions(self):
 		if self.yellowLongActive:
@@ -712,6 +581,8 @@ class YampScreenV33(Screen, InfoBarBase, InfoBarSeek, InfoBarNotifications, Help
 				elif self.currList == "dblist":
 					numChoice = self.dblist.getSelectionIndex()
 					choice = self.dblist.getSelection()
+					if choice is None or choice.nav:
+						return
 					if self.dblist.mode in (ARTISTLIST, SEARCHARTISTLIST):
 						self.pushDblistStack(numChoice)
 						self.buildDbMenuList(mode=ARTISTALBUMLIST, query=choice.artistID, menutitle=choice.artist)
@@ -727,16 +598,17 @@ class YampScreenV33(Screen, InfoBarBase, InfoBarSeek, InfoBarNotifications, Help
 					self.setLeftContentTitle()
 					self.setColorButtons()
 				else:
-					src = self["coverArt"].getFileName()
-					if src:
-						ext = splitext(basename(src))[1]
-						dest = splitext(self.playlist.getServiceRefList()[self.playlist.getCurrentIndex()].getPath())[0] + ext
-						try:
-							open(dest, 'wb').write(open(src, 'rb').read())
-							self.session.open(MessageBox, _("Cover saved"), type=MessageBox.TYPE_INFO, timeout=2)
-						except Exception as e:
-							self.session.open(MessageBox, _("Saving cover failed"), type=MessageBox.TYPE_INFO, timeout=30)
-							LOG('YampScreen: yellowActions: save Cover: EXCEPT: %s' % (str(e)), 'err')
+					self.saveCover(splitext(self.infoPath)[0], _("Cover saved"), _("Saving cover failed"))
+
+	def saveCover(self, destination, msgSaved, msgFailed):
+		src = self["coverArt"].getFileName()
+		if src and isfile(src) and isfile(self.infoPath) and self.pixNumCover % COVERS_NO:  # not the picture for "no cover"
+			try:
+				copyfile(src, destination + splitext(src)[1])
+				self.session.open(MessageBox, msgSaved, type=MessageBox.TYPE_INFO, timeout=2)
+			except OSError as e:
+				LOG(f"YampScreen: saveCover: {e}", "err")
+				self.session.open(MessageBox, msgFailed, type=MessageBox.TYPE_INFO, timeout=30)
 
 	def blueActions(self):
 		if self.blueLongActive:
@@ -749,64 +621,47 @@ class YampScreenV33(Screen, InfoBarBase, InfoBarSeek, InfoBarNotifications, Help
 
 	def redLongActions(self):
 		self.redLongActive = True
-		if self.screenSaverActive and not self.isVideoFullScreen:
-			if self["screenSaver"].getLen() < 2:
-				self.session.open(MessageBox, _("Slide is the last slide and can not be removed"), type=MessageBox.TYPE_INFO, timeout=5)
-				return
-			currSlide = ""
-			try:
-				currSlide = self["screenSaver"].getCurrentSlide()
-				LOG('YampScreen: redLongActions: getCurrentSlide: %s' % (currSlide), 'all')
-			except Exception as e:
-				LOG('YampScreen: redLongActions: getCurrentSlide: EXCEPT: %s' % (str(e)), 'err')
-			try:
-				if len(currSlide) > 0 and currSlide != (yampDir + 'saverblank/black.png'):
-					if config.plugins.yampmusicplayer.screenSaverMode.value in ("artwork", "artworkCustom") and currSlide.startswith(config.plugins.yampmusicplayer.screenSaverArtworkPath.value):
-						slidepath = config.plugins.yampmusicplayer.screenSaverArtworkPath.value
-					else:
-						slidepath = config.plugins.yampmusicplayer.screenSaverSlidePath.value if config.plugins.yampmusicplayer.screenSaverMode.value == "artworkCustom" else self.slidePath
-					message = _('this picture will be blacklisted to %sblacklist.txt\nand will not be shown any more!\n\ndo you really want to blacklist this picture?') % (slidepath)
-					try:
-						self.par1 = slidepath
-						self.par2 = currSlide
-						self.session.openWithCallback(self.blackListConfirmed, MessageBox, message)
-					except Exception as e:
-						LOG('YampScreen: redLongActions: message: EXCEPT: %s' % (str(e)), 'err')
-			except Exception as e:
-				LOG('YampScreen: redLongActions: getCurrentSlide: EXCEPT: %s' % (str(e)), 'err')
-		if self.currList == "playlist" and not self.isVideoFullScreen:
-			self.resetScreenSaverTimer()
-			self.moveEntryLenLists(self.playlist.getSelectionIndex(), (-1) * config.plugins.yampmusicplayer.playlistMoveMulti.value, config.plugins.yampmusicplayer.wrapMovePlaylist.value)
-			self.playlist.moveEntryUpMul(self.playlist.getSelectionIndex(), config.plugins.yampmusicplayer.playlistMoveMulti.value, config.plugins.yampmusicplayer.wrapMovePlaylist.value)
-			self.playlist.updateList()
-			self.updatePlaylistInfo()
-			self.updateNextSong()
+		if self.isVideoFullScreen:
+			return
+		if self.screenSaverActive:
+			self.askBlackList()
+		elif self.currList == "playlist":
+			self.movePlaylistEntry(-config.plugins.yampmusicplayer.playlistMoveMulti.value)
+
+	def askBlackList(self):
+		if len(self["screenSaver"]) < 2:
+			self.session.open(MessageBox, _("Slide is the last slide and can not be removed"), type=MessageBox.TYPE_INFO, timeout=5)
+			return
+		currSlide = self["screenSaver"].getCurrentSlide()
+		if currSlide and currSlide != join(yampDir, "saverblank/black.png"):
+			settings = config.plugins.yampmusicplayer
+			if settings.screenSaverMode.value in ("artwork", "artworkCustom") and currSlide.startswith(settings.screenSaverArtworkPath.value):
+				slidepath = settings.screenSaverArtworkPath.value
+			elif settings.screenSaverMode.value == "artworkCustom":
+				slidepath = settings.screenSaverSlidePath.value
+			else:
+				slidepath = self.slidePath
+			message = _('this picture will be blacklisted to %sblacklist.txt\nand will not be shown any more!\n\ndo you really want to blacklist this picture?') % (slidepath)
+			self.session.openWithCallback(boundFunction(self.blackListConfirmed, slidepath, currSlide), MessageBox, message)
 
 	def greenLongActions(self):
 		self.greenLongActive = True
 		if self.screenSaverActive or self.isVideoFullScreen:
 			return
 		if self.currList == "playlist":
-			self.resetScreenSaverTimer()
-			self.moveEntryLenLists(self.playlist.getSelectionIndex(), config.plugins.yampmusicplayer.playlistMoveMulti.value, config.plugins.yampmusicplayer.wrapMovePlaylist.value)
-			self.playlist.moveEntryDownMul(self.playlist.getSelectionIndex(), config.plugins.yampmusicplayer.playlistMoveMulti.value, config.plugins.yampmusicplayer.wrapMovePlaylist.value)
-		elif self.currList == "filelist":
+			self.movePlaylistEntry(config.plugins.yampmusicplayer.playlistMoveMulti.value)
+			return
+		if self.currList == "filelist":
 			if self.filelist.canDescent():
-				self.addDir(self.filelist.getSelection()[0], recursive=True)
+				self.addDir(self.filelist.getFilename(), recursive=True)
 			else:
 				self.addAllFiles()
-			self.playlist.moveToIndex(len(self.playlist) - 1)
-			self.recalcLenListsComplete()
-		elif self.currList == "dblist":
+		elif self.dblist.mode >= TITLELIST:
 			for x in self.dblist.getDatabaseList():
-				if not x[0].nav and self.dblist.mode >= TITLELIST:
-					sref = ServiceReference(x[0].ref)
-					self.addService(sref.ref, x[0].title, x[0].artist)
-			self.playlist.moveToIndex(len(self.playlist) - 1)
-			self.recalcLenListsComplete()
-		self.playlist.updateList()
-		self.updatePlaylistInfo()
-		self.updateNextSong()
+				if not x[0].nav:
+					self.addService(ServiceReference(x[0].ref).ref, x[0].title, x[0].artist)
+		self.playlist.moveToIndex(len(self.playlist) - 1)
+		self.playlistChanged()
 
 	def yellowLongActions(self):
 		self.yellowLongActive = True
@@ -820,22 +675,15 @@ class YampScreenV33(Screen, InfoBarBase, InfoBarSeek, InfoBarNotifications, Help
 				self.databaseChanged = True
 			elif self.currList == "dblist":
 				if self.dblist.mode in (TITLELIST, ALBUMTITLELIST, GENRETITLELIST, SEARCHTITLELIST, SEARCHFILELIST, SEARCHALBUMTITLELIST):
-					numChoice = self.dblist.getSelectionIndex()
-					self.pushDblistStack(numChoice)
 					choice = self.dblist.getSelection()
+					if choice is None or choice.nav:
+						return
+					self.pushDblistStack(self.dblist.getSelectionIndex())
 					self.buildDbMenuList(mode=ARTISTTITLELIST, query=choice.artistID, menutitle=choice.artist)
 				self.setLeftContentTitle()
 				self.setColorButtons()
 			else:
-				src = self["coverArt"].getFileName()
-				if src:
-					ext = splitext(basename(src))[1]
-					dest = join(dirname(self.playlist.getServiceRefList()[self.playlist.getCurrentIndex()].getPath()), "albumcover") + ext
-					try:
-						open(dest, 'wb').write(open(src, 'rb').read())
-						self.session.open(MessageBox, _("Albumcover saved"), type=MessageBox.TYPE_INFO, timeout=5)
-					except Exception:
-						self.session.open(MessageBox, _("Saving albumcover failed"), type=MessageBox.TYPE_INFO, timeout=30)
+				self.saveCover(join(dirname(self.infoPath), "albumcover"), _("Albumcover saved"), _("Saving albumcover failed"))
 
 	def blueLongActions(self):
 		self.blueLongActive = True
@@ -891,45 +739,22 @@ class YampScreenV33(Screen, InfoBarBase, InfoBarSeek, InfoBarNotifications, Help
 			LOG('YampScreen: setScreensaverBg: refreshPic : EXCEPT : %s' % (str(e)), 'err')
 
 	def memoryLog(self):
-		MEMCONFFILE = 'yamp_memlog.cfg'
 		try:
-			with open("/proc/meminfo", "r") as meminfo:
-				memlines = meminfo.read().split('\n')
-			configfile = None
-			conffilepath = self.logpath + MEMCONFFILE
-			if not access(conffilepath, R_OK):
-				LOG('YampScreen: memoryLog: config file %s does not exist, debugging all meminfo, creating config file' % (conffilepath), 'err')
-				configlist = []
-				for x in range(len(memlines) - 1):
-					configlist.append(str(x))
-				try:
-					with open(conffilepath, "w") as configfile:
-						configfile.write(','.join(configlist))
-				except Exception as e:
-					LOG('YampScreen: memoryLog: could not create config file: %s' % (conffilepath), 'all')
-					LOG('YampScreen: memoryLog: create config file: EXCEPT: %s' % (str(e)), 'err')
+			with open("/proc/meminfo", "r") as f:
+				memlines = f.read().splitlines()
+			conffilepath = join(self.logpath, "yamp_memlog.cfg")  # the numbers of the wanted lines
+			if isfile(conffilepath):
+				with open(conffilepath, "r") as f:
+					numbers = [int(x) for x in f.read().split(",")]
 			else:
-				with open(conffilepath, "r") as configfile:
-					configlist = configfile.read().split(',')
-			logfile = open(self.memlogfile, 'a')
-			logfile.write(datetime.now().strftime("%Y.%m.%d-%H:%M:%S.%f") + '\n')
-			line = "0"
-			for line in configlist:
-				logfile.write(line + ':\t' + memlines[int(line)] + '\n')
-			logfile.write('\n')
-			logfile.close()
-			del logfile, meminfo, memlines, configfile, configlist, line
-		except Exception as e:
-			LOG('YampScreen: memoryLog: EXCEPT: %s' % (str(e)), 'err')
-
-	def createSummary(self):
-		confLcd = config.plugins.yampmusicplayer.yampLcdMode.value
-		if confLcd == 'off':
-			return
-		elif confLcd == 'running':
-			return YampLCDRunningScreenV33
-		else:
-			return YampLCDScreenV33
+				numbers = range(len(memlines))
+				with open(conffilepath, "w") as f:
+					f.write(",".join(str(x) for x in numbers))
+			with open(self.memlogfile, "a") as f:
+				f.write(datetime.now().strftime("%Y.%m.%d-%H:%M:%S.%f") + "\n")
+				f.write("".join(f"{x}:\t{memlines[x]}\n" for x in numbers if x < len(memlines)) + "\n")
+		except (OSError, ValueError) as e:
+			LOG(f"YampScreen: memoryLog: {e}", "err")
 
 	def exit(self):
 		self.exitYamp = True
@@ -941,7 +766,7 @@ class YampScreenV33(Screen, InfoBarBase, InfoBarSeek, InfoBarNotifications, Help
 			if self.currList == 'dblist' and self.dblist.mode > MENULIST:
 				self.exitYamp = False
 			if self.currList == 'filelist':
-				if self.filelist.getSelection()[1]:  # is directory
+				if self.filelist.canDescent():
 					try:
 						strConfigPath = config.plugins.yampmusicplayer.musicFilePath.value
 						strPath = self.filelist.getSelection()[0] or ""
@@ -981,24 +806,8 @@ class YampScreenV33(Screen, InfoBarBase, InfoBarSeek, InfoBarNotifications, Help
 		if not answer:  # no exit
 			self.resetScreenSaverTimer()
 		else:
-			try:  # to prevent crash on immediate exit before Yamp was fully loaded
-				self.YampParserE2pls.clear()
-				if config.plugins.yampmusicplayer.savePlaylistOnExit.value:
-					for x in self.playlist.shadowList:
-						self.YampParserE2pls.addService(ServiceReference(x[0]))
-				self.YampParserE2pls.save(resolveFilename(SCOPE_CONFIG, "yampsl.e2pls"))
-				self.YampParserE2pls.clear()
-				if config.plugins.yampmusicplayer.savePlaylistOnExit.value:
-					config.plugins.yampmusicplayer.lastPlaylistIndex.value = self.playlist.getCurrentIndex()
-					try:
-						config.plugins.yampmusicplayer.lastPlaylistIndex.save()
-					except Exception:
-						pass
-					for x in self.playlist.list:
-						self.YampParserE2pls.addService(ServiceReference(x[0]))
-				self.YampParserE2pls.save(resolveFilename(SCOPE_CONFIG, "yamp.e2pls"))
-			except Exception:
-				pass
+			if self.playlistLoaded:  # immediate exit before Yamp was fully loaded: keep the saved playlist
+				self.saveLastPlaylist()
 			if config.plugins.yampmusicplayer.saveLastFilebrowserPath.value:
 				try:
 					config.plugins.yampmusicplayer.musicFilePath.value = self["filelist"].getCurrentDirectory()
@@ -1015,100 +824,64 @@ class YampScreenV33(Screen, InfoBarBase, InfoBarSeek, InfoBarNotifications, Help
 			else:
 				config.plugins.yampmusicplayer.startWithDatabase.value = False
 			config.plugins.yampmusicplayer.startWithDatabase.save()
-			if len(self["screenSaver"]) > 0:
-				config.plugins.yampmusicplayer.lastSlide.value = self["screenSaver"].getCurrentSlide()
-			else:
-				config.plugins.yampmusicplayer.lastSlide.value = ""
-			config.plugins.yampmusicplayer.lastSlide.value = ""  # !!!! Test
-			config.plugins.yampmusicplayer.lastSlide.save()
 			self.currentIsVideo = False
 			configfile.save()
-			del self["coverArt"].picload
-			del self["screenSaver"].picload
 			self.close(self.session, self.myOldService)
 
+	def saveLastPlaylist(self):
+		settings = config.plugins.yampmusicplayer
+		save = settings.savePlaylistOnExit.value
+		for filename, entries in (("yampsl.e2pls", self.playlist.shadowList), ("yamp.e2pls", self.playlist.list)):
+			parser = YampParserE2pls()
+			for x in entries if save else ():
+				parser.addService(ServiceReference(x[0]))
+			parser.save(resolveFilename(SCOPE_CONFIG, filename))
+		if save:
+			index = self.playlist.getPlayingIndex()
+			settings.lastPlaylistIndex.value = index if index >= 0 else self.playlist.getSelectionIndex()
+			settings.lastPlaylistIndex.save()
+
 	def cleanup(self):
-		del self.screenSaverTimer
-		del self.coverScrollTimer
-		del self.nextSlideTimer
-		del self.screenSaverManTimer
-		del self.eofbugTimer
-		del self.gapTimer
-		del self.startupTimer
-		del self.blankVideoTimer
-		del self.fanartDlTimer
-		del self.fanartDisplayTimer
-		del self.karaokeTimer
-		del self.karaokeMaxtimeTimer
+		self.isClosed = True  # answers from the internet can still arrive
+		for name in ("screenSaverTimer", "coverScrollTimer", "nextSlideTimer", "screenSaverManTimer", "eofbugTimer", "gapTimer", "startupTimer", "blankVideoTimer", "fanartDlTimer", "fanartDisplayTimer", "karaokeTimer", "karaokeMaxtimeTimer"):
+			getattr(self, name).stop()
+			delattr(self, name)
 		for file in listdir('/tmp/'):
 			if file.startswith('.coverart') or file == '.cover' or file == '.id3coverart':
 				remove(join('/tmp/', file))
 
 	def makeNextSongDisplay(self):
-		selection = int(config.plugins.yampmusicplayer.displayNext.value)
-		if selection == 0:
-			self.nextSongDisplay = self.nextsongtitle + "  -  " + self.nextsongartist + "  -  " + self.nextsongalbum
-		elif selection == 1:
-			self.nextSongDisplay = self.nextsongtitle + "  -  " + self.nextsongalbum + "  -  " + self.nextsongartist
-		elif selection == 2:
-			self.nextSongDisplay = self.nextsongartist + "  -  " + self.nextsongtitle + "  -  " + self.nextsongalbum
-		elif selection == 3:
-			self.nextSongDisplay = self.nextsongartist + "  -  " + self.nextsongalbum + "  -  " + self.nextsongtitle
-		elif selection == 4:
-			self.nextSongDisplay = self.nextsongtitle + "  -  " + self.nextsongartist
-		elif selection == 5:
-			self.nextSongDisplay = self.nextsongtitle + "  -  " + self.nextsongalbum
-		elif selection == 6:
-			self.nextSongDisplay = self.nextsongartist + "  -  " + self.nextsongtitle
-		elif selection == 7:
-			self.nextSongDisplay = self.nextsongartist + "  -  " + self.nextsongalbum
-		elif selection == 8:
-			self.nextSongDisplay = self.nextsongtitle
+		title, artist, album = self.nextsongtitle, self.nextsongartist, self.nextsongalbum
+		layouts = ((title, artist, album), (title, album, artist), (artist, title, album), (artist, album, title), (title, artist), (title, album), (artist, title), (artist, album), (title,))
+		self.nextSongDisplay = "  -  ".join(layouts[int(config.plugins.yampmusicplayer.displayNext.value)]) if title else ""
 
 	def updateNextSong(self):
 		if self.memlog:
 			self.memoryLog()
-		try:
-			if len(self.playlist) == 0:
-				self.nextsongtitle = self.nextsongalbum = self.nextsongartist = ''
-			elif self.playlist.getCurrentIndex() < len(self.playlist) - 1:
-				path = self.playlist.getServiceRefList()[self.playlist.getCurrentIndex() + 1].getPath()
-				self.nextsongtitle, self.nextsongalbum, self.nextsonggenre, self.nextsongartist, albumartist, self.nextsongdate, self.nextsonglength, self.nextsongtracknr, strBitrate = readID3Infos(path)
-			elif self.repeat:
-				path = self.playlist.getServiceRefList()[0].getPath()
-				self.nextsongtitle, self.nextsongalbum, self.nextsonggenre, self.nextsongartist, albumartist, self.nextsongdate, self.nextsonglength, self.nextsongtracknr, strBitrate = readID3Infos(path)
-			else:
-				self.nextsongtitle = self.nextsongalbum = self.nextsongartist = ''
-		except Exception as e:
-			LOG('YampScreen: updateNextSong: nextsongtitle: EXCEPT : %s' % (str(e)), 'err')
-		try:
-			self.makeNextSongDisplay()
-			self.updateSingleMusicInformation("nextsongtitle", self.nextSongDisplay)
-		except Exception as e:
-			LOG('YampScreen: updateNextSong: EXCEPT: %s' % (str(e)), 'err')
+		self.nextsongtitle = self.nextsongalbum = self.nextsongartist = ""
+		index = self.playlist.getPlayingIndex() + 1
+		if index >= len(self.playlist) and self.repeat:
+			index = 0
+		if index < len(self.playlist):
+			path = self.playlist.getServiceRefList()[index].getPath()
+			self.nextsongtitle, self.nextsongalbum, genre, self.nextsongartist, albumartist, date, length, tracknr, strBitrate = readID3Infos(path)
+		self.makeNextSongDisplay()
+		self.updateSingleMusicInformation("nextsongtitle", self.nextSongDisplay)
 
 	def CheckIfNormalSongStarted(self):
-		actservice = None
-		try:
-			actservice = self.session.nav.getCurrentlyPlayingServiceReference()
-		except Exception as e:
-			LOG('YampScreen: CheckIfNormalSongStarted: EXCEPT: %s' % (str(e)), 'err')
-		try:
-			if actservice is None:
-				return False
-		except Exception as e:
-			LOG('YampScreen: CheckIfNormalSongStarted: EXCEPT2: %s' % (str(e)), 'err')
-		try:
-			if actservice == self.myOldService:
-				return False
-		except Exception as e:
-			LOG('YampScreen: CheckIfNormalSongStarted: EXCEPT3: %s' % (str(e)), 'err')
-		return True
+		actservice = self.session.nav.getCurrentlyPlayingServiceReference()
+		return actservice is not None and actservice != self.myOldService
+
+	def getPlayingPath(self):
+		index = self.playlist.getPlayingIndex()
+		return self.playlist.getServiceRefList()[index].getPath() if 0 <= index < len(self.playlist) else ""
 
 	def __evUpdatedInfo(self):
 		if not self.CheckIfNormalSongStarted():
 			return
-		actPath = self.playlist.getServiceRefList()[self.playlist.getCurrentIndex()].getPath()
+		actPath = self.getPlayingPath()
+		if not actPath:
+			return
 		if self.currPath != actPath:
 			# for 'next song'
 			self.updateNextSong()
@@ -1117,12 +890,8 @@ class YampScreenV33(Screen, InfoBarBase, InfoBarSeek, InfoBarNotifications, Help
 			# __evUpdatedInfo may be called more than once per title, therefore:
 			self.currPath = actPath
 			# Reading Info-Strings with getInfoString does not work with "Umlauts", so use mutagen methods
-			path = self.playlist.getServiceRefList()[self.playlist.getCurrentIndex()].getPath()
-			try:
-				self.currentIsVideo = self.checkIsVideo(path)
-			except Exception as e:
-				LOG('YampScreen: __evUpdatedInfo: currentIsVideo: EXCEPT : %s' % (str(e)), 'err')
-			self.updateMusicInformation(path)
+			self.currentIsVideo = self.checkIsVideo(actPath)
+			self.updateMusicInformation(actPath)
 			# Karaoke
 			try:
 				self.buildNewLyricsKaraoke()
@@ -1139,8 +908,9 @@ class YampScreenV33(Screen, InfoBarBase, InfoBarSeek, InfoBarNotifications, Help
 				self.karaokeTimer.stop()
 			self["lyricsLine"].setText('')
 			self["lyricsLineBig"].setText('')
-			self.oldLyricsText = ''
-			songFilename = self.playlist.getServiceRefList()[self.playlist.getCurrentIndex()].getPath()
+			self.oldLyricsText = self.displayLyricsText = ''
+			self.oldTiStampMsec90 = -1
+			songFilename = self.getPlayingPath()
 		except Exception as e:
 			songFilename = ''
 			LOG('YampScreen: buildNewLyricsKaraoke: Start: EXCEPT' + str(e), 'err')
@@ -1154,7 +924,7 @@ class YampScreenV33(Screen, InfoBarBase, InfoBarSeek, InfoBarNotifications, Help
 			self.lyrics = lyrics
 			# check for time data
 			try:
-				self.tiStamp, self.tiStampMsec90, self.txtLines, self.minTiStamp = textToList(lyrics)
+				tiStamp, self.tiStampMsec90, self.txtLines = textToList(lyrics)
 			except Exception as e:
 				LOG('YampScreen: buildNewLyricsKaraoke: textToList: EXCEPT : %s' % (str(e)), 'err')
 			if max(self.tiStampMsec90) > 0:
@@ -1163,13 +933,13 @@ class YampScreenV33(Screen, InfoBarBase, InfoBarSeek, InfoBarNotifications, Help
 			else:
 				foundPrio = LYRICSS_NO  # not usable for karaoke
 		# search in ID3
-		lyrics, pixNumLyrics, foundPrio = getLyricsID3(songFilename, foundPrio)
-
+		if not timeDataInLyrics:
+			lyrics, pixNumLyrics, foundPrio = getLyricsID3(songFilename, foundPrio)
 		if lyrics and not timeDataInLyrics:
 			self.lyrics = lyrics
 			# check for time data
 			try:
-				self.tiStamp, self.tiStampMsec90, self.txtLines, self.minTiStamp = textToList(lyrics)
+				tiStamp, self.tiStampMsec90, self.txtLines = textToList(lyrics)
 			except Exception as e:
 				LOG('YampScreen: buildNewLyricsKaraoke: textToList: EXCEPT : %s' % (str(e)), 'err')
 			if max(self.tiStampMsec90) > 0:
@@ -1236,60 +1006,25 @@ class YampScreenV33(Screen, InfoBarBase, InfoBarSeek, InfoBarNotifications, Help
 			LOG('YampScreen: buildNewLyricsKaraoke: startKaraokeTimer: EXCEPT : %s' % (str(e)), 'err')
 
 	def checkKaraoke(self):
-		if self.playerState != STATE_PLAY or (not self.lyricsLineShow and not self.lyricsLineShowBig):
+		if self.playerState != STATE_PLAY or not (self.lyricsLineShow or self.lyricsLineShowBig):
 			return
-		try:
-			length, pos = self.getSeekData()
-		except Exception as e:
-			length = pos = 0
-			LOG('YampScreen: checkKaraoke: songPos: EXCEPT : %s' % (str(e)), 'err')
-		try:
-			# play position < first text
-			if pos < self.minTiStamp + self.lyricsPlayOffsetTime90:
-				newText = self.oldLyricsText = self.displayLyricsText = ''
-				self["lyricsLine"].setText(newText)
-				self["lyricsLineBig"].setText(newText)
-				self["lyricsLineBackground"].hide()
-				self["lyricsLineBackgroundBig"].hide()
-				return
-		except Exception as e:
-			LOG('YampScreen: checkKaraoke: pos < self.minTiStamp: EXCEPT : %s' % (str(e)), 'err')
-		try:
-			for index in range(len(self.tiStampMsec90) - 1, -1, -1):
-				if pos >= self.tiStampMsec90[index] + self.lyricsPlayOffsetTime90 and self.tiStampMsec90[index] != 0:
-					newText = self.txtLines[index]
-					if self.tiStampMsec90[index] != self.oldTiStampMsec90:
-						self.oldTiStampMsec90 = self.tiStampMsec90[index]
-						self.startKaraokeMaxTimer()
-					if newText != self.oldLyricsText:
-						self.oldLyricsText = self.displayLyricsText = newText
-						self["lyricsLine"].setText(newText)
-						self["lyricsLineBig"].setText(newText)
-						if self.showBgSmall:
-							self["lyricsLineBackground"].show()
-						if self.showBgBig:
-							self["lyricsLineBackgroundBig"].show()
-					break
-			if not self.karaokeMaxtimeTimer.isActive() and config.plugins.yampmusicplayer.karaokeMaxTime.value > 0:
-				self.oldLyricsText = ''
-				self.displayLyricsText = ''
-				self["lyricsLine"].setText('')
-				self["lyricsLineBig"].setText('')
-				self["lyricsLineBackground"].hide()
-				self["lyricsLineBackgroundBig"].hide()
-			try:
-				if len(self["lyricsLine"].getText()):
-					if self.showBgSmall:
-						self["lyricsLineBackground"].show()
-					if self.showBgBig:
-						self["lyricsLineBackgroundBig"].show()
-			except Exception as e:
-				LOG('YampScreen: checkKaraoke: Text lyrics: EXCEPT: %s' % (str(e)), 'err')
-			if not self.screenSaverActive:
-				self["lyricsLineBackground"].hide()
-				self["lyricsLineBackgroundBig"].hide()
-		except Exception as e:
-			LOG('YampScreen: checkKaraoke: index: EXCEPT: %s' % (str(e)), 'err')
+		pos = self.getSeekData()[1] - self.lyricsPlayOffsetTime90
+		index = next((i for i in range(len(self.tiStampMsec90) - 1, -1, -1) if 0 < self.tiStampMsec90[i] <= pos), -1)
+		text = ''
+		if index >= 0:
+			if self.tiStampMsec90[index] != self.oldTiStampMsec90:
+				self.oldTiStampMsec90 = self.tiStampMsec90[index]
+				self.startKaraokeMaxTimer()
+			if self.karaokeMaxtimeTimer.isActive() or config.plugins.yampmusicplayer.karaokeMaxTime.value == 0:
+				text = self.txtLines[index]
+		if text != self.oldLyricsText:
+			self.oldLyricsText = self.displayLyricsText = text
+			self["lyricsLine"].setText(text)
+			self["lyricsLineBig"].setText(text)
+		for name, showBg in (("lyricsLineBackground", self.showBgSmall), ("lyricsLineBackgroundBig", self.showBgBig)):
+			visible = bool(text.strip() and showBg and self.screenSaverActive)
+			if bool(self[name].visible) != visible:
+				self[name].show() if visible else self[name].hide()
 
 	def karaokeMaxtimeTimeout(self):
 		if not self.karaokeTimer.isActive() and config.plugins.yampmusicplayer.karaokeMaxTime.value > 0:
@@ -1364,12 +1099,12 @@ class YampScreenV33(Screen, InfoBarBase, InfoBarSeek, InfoBarNotifications, Help
 			self.setColorButtons()
 			self.checkCoverScroll()
 		elif self.currList == "playlist":
-			alreadyPlaying = (self.playlist.getCurrentIndex() == self.playlist.getSelectionIndex()) and (self.playerState == STATE_PLAY)
+			alreadyPlaying = (self.playlist.getPlayingIndex() == self.playlist.getSelectionIndex()) and (self.playerState == STATE_PLAY)
 			if not alreadyPlaying:
 				self.changeEntry(self.playlist.getSelectionIndex())
 			previewVideoManual = self.currentIsVideo and self.videoStartMode == "manual"
 			previewVideoImmediate = self.currentIsVideo and self.videoStartMode == "immediate"
-			if self.playlist.getCurrentIndex() == self.playlist.getSelectionIndex():
+			if self.playlist.getPlayingIndex() == self.playlist.getSelectionIndex():
 				if not self.screenSaverActive:
 					if self.playerState == STATE_PLAY and self.session.nav.getCurrentlyPlayingServiceReference() is not None:
 						if not previewVideoManual:
@@ -1384,61 +1119,32 @@ class YampScreenV33(Screen, InfoBarBase, InfoBarSeek, InfoBarNotifications, Help
 	def play(self):
 		if self.playLongActive:
 			self.playLongActive = False
-			return
-		if self.currList == "filelist":
-			if self.screenSaverActive or self.specialScreenActive():
-				self.switchPlayPause()
-			else:
-				lenPlayList = len(self.playlist)
-				if self.filelist.canDescent():
-					self.insertDir(self.filelist.getSelection()[0])
-				else:
-					self.insertFile()
-				if len(self.playlist) > lenPlayList:
-					self.movedown()
-					self.nextEntry()
-		elif self.currList == "dblist":
-			try:
-				navx = self.dblist.getSelection().nav
-			except Exception:
-				navx = False
-			if self.screenSaverActive or self.specialScreenActive():
-				self.switchPlayPause()
-			elif not navx:  # if not navx:
-				mode = self.dblist.mode
-				if mode >= TITLELIST:
-					sref = ServiceReference(self.dblist.getSelection().ref)
-					self.insertService(self.playlist.getCurrentIndex() + 1, sref.ref, self.dblist.getSelection().title, self.dblist.getSelection().artist)
-				elif mode in (PLAYLISTLIST, SEARCHPLAYLISTLIST):
-					self.insertExtPlaylist(self.dblist.getSelection().filename)
-				elif mode in (ARTISTLIST, SEARCHARTISTLIST):
-					self.addCategory(query=self.dblist.getSelection().artistID, mode="insert", pos=self.playlist.getCurrentIndex() + 1)
-				elif mode in (ALBUMLIST, ARTISTALBUMLIST, GENREALBUMLIST, SEARCHALBUMLIST):
-					self.addCategory(query=self.dblist.getSelection().albumID, mode="insert", pos=self.playlist.getCurrentIndex() + 1)
-				elif mode in (GENRELIST, SEARCHGENRELIST):
-					self.addCategory(query=self.dblist.getSelection().genreID, mode="insert", pos=self.playlist.getCurrentIndex() + 1)
-				self.nextEntry()
-				self.movedown()
-		elif self.currList == "playlist":
+		elif self.currList == "playlist" or self.screenSaverActive or self.specialScreenActive():
 			self.switchPlayPause()
+		else:
+			self.insertAndPlay()
+
+	def insertAndPlay(self, recursive=False):
+		lenPlayList = len(self.playlist)
+		if self.currList == "dblist":
+			self.addDatabaseEntry(insert=True)
+		elif self.filelist.canDescent():
+			self.insertDir(self.filelist.getFilename(), recursive)
+		else:
+			self.insertFile()
+		if len(self.playlist) > lenPlayList:
+			self.playlistChanged()
+			self.movedown()
+			self.nextEntry()
 
 	def playLong(self):
 		self.playLongActive = True
-		if self.currList == "filelist":
-			if not self.screenSaverActive and not self.specialScreenActive():
-				lenPlayList = len(self.playlist)
-				if self.filelist.canDescent():
-					self.insertDir(self.filelist.getSelection()[0], recursive=True)
-				else:
-					self.insertFile()
-				if len(self.playlist) > lenPlayList:
-					self.nextEntry()
-					self.movedown()
+		if self.currList == "filelist" and not self.screenSaverActive and not self.specialScreenActive():
+			self.insertAndPlay(recursive=True)
 
 	def switchPlayPause(self):
 		if config.plugins.yampmusicplayer.commonPlayPause.value:
 			if self.playerState == STATE_PLAY:
-				self.myOldMusicService = self.session.nav.getCurrentlyPlayingServiceReference()
 				self.setSeekState(self.SEEK_STATE_PAUSE)
 				self.playerState = STATE_PAUSE
 			elif self.playerState == STATE_PAUSE:
@@ -1453,85 +1159,50 @@ class YampScreenV33(Screen, InfoBarBase, InfoBarSeek, InfoBarNotifications, Help
 			self.startScreenSaverTimer()
 
 	def pause(self):
-		self.pauseService()
-		if self.seekstate == self.SEEK_STATE_PAUSE:
-			self.hideScreenSaver()
-			self.playerState = STATE_PAUSE
-		else:
-			if self.currList == "playlist":
-				self.showScreenSaver()
+		if self.playerState == STATE_PLAY:
+			self.setSeekState(self.SEEK_STATE_PAUSE)
+			if self.seekstate == self.SEEK_STATE_PAUSE:
+				self.playerState = STATE_PAUSE
+				self.hideScreenSaver()
+		elif self.playerState == STATE_PAUSE:
+			self.setSeekState(self.SEEK_STATE_PLAY)
 			self.playerState = STATE_PLAY
+			self.startScreenSaverTimer()
 
-	def blackListConfirmed(self, answer):
-		try:
-			LOG('YampScreen: blackListConfirmed: Start: slidepath: %s currslide: %s' % (self.par1, self.par2), 'all')
-		except Exception as e:
-			LOG('YampScreen: blackListConfirmed: Start: EXCEPT : %s' % (str(e)), 'err')
-		if answer:  # insert into blacklist
+	def blackListConfirmed(self, slidepath, slide, answer):
+		if answer:
 			try:
-				file = open(self.par1 + 'blacklist.txt', "a")  # self.par1: slidepath
-				file.write(self.par2 + '\n')  # self.par2: slide
-				file.close
-			except Exception as e:
+				with open(join(slidepath, "blacklist.txt"), "a", encoding="utf-8") as f:
+					f.write(slide + "\n")
+			except OSError as e:
+				LOG(f"YampScreen: blackListConfirmed: {e}", "err")
 				self.session.open(MessageBox, _("blacklist file could not be saved"), type=MessageBox.TYPE_INFO, timeout=5)
-				LOG('YampScreen: blackListConfirmed: writeSlideBlacklist: EXCEPT: %s' % (str(e)), 'err')
-			try:
-				self["screenSaver"].removeSlide(self.par2)
-				self.resetSlideTimer()
-			except Exception as e:
-				LOG('YampScreen: blackListConfirmed: removeCurrentSlide: EXCEPT : %s' % (str(e)), 'err')
-
-	def getSeekOwn(self):
-		service = self.session.nav.getCurrentService()
-		if service is None:
-			return None
-		seek = service.seek()
-		if seek is None or not seek.isCurrentlySeekable():
-			return None
-		return seek
+			self["screenSaver"].removeSlide(slide)
+			self.resetSlideTimer()
 
 	def seekOwn(self, key):
-		len, pos = self.getSeekData()
-		jumplong = len / 900000  # 10%
-		try:
-			secs = 0
-			if key == 1:
-				secs = config.seek.selfdefined_13.value * (-1)
-			elif key == 3:
-				secs = config.seek.selfdefined_13.value
-			elif key == 4:
-				secs = config.seek.selfdefined_46.value * (-1)
-			elif key == 6:
-				secs = config.seek.selfdefined_46.value
-			elif key == 7:
-				secs = config.seek.selfdefined_79.value * (-1)
-			elif key == 9:
-				secs = config.seek.selfdefined_79.value
-			elif key == 11:
-				self.previousEntry()
-				self.previousPressed = True
-				return
-			elif key == 12:
-				self.nextEntry()
-				return
-			elif key == 21:  # 10% FW
-				secs = jumplong
-			elif key == 22:  # 10% BW
-				secs = jumplong * (-1)
-			elif key == 23:  # 20% FW
-				secs = jumplong * 2
-			elif key == 24:  # 20% BW
-				secs = jumplong * (-2)
-			pts = secs * 90000
-			if pos + pts > len:  # jump over end
-				pts = len - 5 * 90000 - pos  # 5 seconds before end
-			seekable = self.getSeek()
-			if seekable is None:
-				LOG('YampScreen: seekOwn: seekable NONE', 'err')
-				return
-			seekable.seekRelative(pts < 0 and -1 or 1, abs(pts))
-		except Exception as e:
-			LOG('YampScreen: seekOwn: EXCEPT: %s' % (str(e)), 'err')
+		if key == 11:
+			self.previousKey()
+		elif key == 12:
+			self.nextEntry()
+		else:
+			length = self.getSeekData()[0]
+			seek = config.seek
+			self.doSeekRelative({
+				1: -seek.selfdefined_13.value * 90000, 3: seek.selfdefined_13.value * 90000,
+				4: -seek.selfdefined_46.value * 90000, 6: seek.selfdefined_46.value * 90000,
+				7: -seek.selfdefined_79.value * 90000, 9: seek.selfdefined_79.value * 90000,
+				21: length // 10, 22: -length // 10, 23: length // 5, 24: -length // 5
+			}[key])
+
+	def doSeekRelative(self, pts):  # method override from InfoBarGenerics, the service can not jump relatively without a valid position
+		length, pos = self.getSeekData()
+		seekable = self.getSeek()
+		if length > 0 and seekable is not None:
+			newPos = int(max(0, min(pos + pts, max(pos, length - 5 * 90000))))  # not over the end, 5 seconds before it
+			seekable.seekTo(newPos)
+			self.setClock(newPos, run=self.playerState == STATE_PLAY)
+			self.playPosition = -1
 
 	def showDatabaseScreen(self, recursive=False):
 		self.showYampScreenHideVideo()
@@ -1540,7 +1211,7 @@ class YampScreenV33(Screen, InfoBarBase, InfoBarSeek, InfoBarNotifications, Help
 		self.screenSaverManTimer.stop()
 		self.dbScreenActive = True
 		try:
-			self.session.openWithCallback(self.showDbScreenCB, YampDatabaseScreenV33, "add", self.filelist.getFilename(), recursive=recursive)
+			self.session.openWithCallback(self.showDbScreenCB, YampDatabaseScreenV33, self.filelist.getFilename(), recursive=recursive)
 		except Exception as e:
 			LOG('YampScreen: showDatabaseScreen: EXCEPT: %s' % (str(e)), 'err')
 
@@ -1641,9 +1312,7 @@ class YampScreenV33(Screen, InfoBarBase, InfoBarSeek, InfoBarNotifications, Help
 			if self.currList == "playlist" and not self.screenSaverActive:
 				self.playlist.shuffleList()
 				self.setShuffleButton()
-				self.updatePlaylistInfo()
-				self.recalcLenListsComplete()
-				self.updateNextSong()
+				self.playlistChanged()
 
 	def setShuffleButton(self):
 		if self.playlist.isShuffeled:
@@ -1716,10 +1385,7 @@ class YampScreenV33(Screen, InfoBarBase, InfoBarSeek, InfoBarNotifications, Help
 				self["key_yellow"].setText(_("Show Artist"))
 		else:  # playlist
 			repeatMove = config.plugins.yampmusicplayer.playlistMoveMulti.value
-			try:
-				self["key_red"].setText(_('Move Entry Up\nMove Entry Up by %d') % repeatMove)
-			except Exception:
-				pass
+			self["key_red"].setText(_('Move Entry Up\nMove Entry Up by %d') % repeatMove)
 			self["key_green"].setText(_("Move Entry Down\nMove Entry Down by %d") % repeatMove)
 			self["key_yellow"].setText(_("Save Cover\nSave Album Cover"))
 
@@ -1768,13 +1434,12 @@ class YampScreenV33(Screen, InfoBarBase, InfoBarSeek, InfoBarNotifications, Help
 			self.ssBackground = config.plugins.yampmusicplayer.screenSaverBg.value
 			self.setScreensaverBg()
 			LOG('YampScreen: nextEntry: reset Screensaver Background to initial setting: %d' % (self.ssBackground), 'all')
-		actual = self.playlist.getCurrentIndex()
-		nextEntry = actual + 1
+		nextEntry = self.playlist.getPlayingIndex() + 1
 		if nextEntry < len(self.playlist):  # normal next song
 			self.changeEntry(nextEntry)
 		elif (len(self.playlist) > 0) and self.repeat:  # last song and repeat: jump to first
 			self.changeEntry(0)
-		elif (len(self.playlist) == actual + 1) and not self.repeat:  # last song, no repeat
+		else:  # last song, no repeat
 			self.stopEntry()
 
 	def previousKey(self):
@@ -1788,10 +1453,10 @@ class YampScreenV33(Screen, InfoBarBase, InfoBarSeek, InfoBarNotifications, Help
 			self.ssBackground = config.plugins.yampmusicplayer.screenSaverBg.value
 			self.setScreensaverBg()
 			LOG('YampScreen: previousEntry: reset Screensaver Background to initial setting: %d' % (self.ssBackground), 'all')
-		nextEntry = self.playlist.getCurrentIndex() - 1
+		nextEntry = self.playlist.getPlayingIndex() - 1
 		if nextEntry >= 0:
 			self.changeEntry(nextEntry)
-		elif self.repeat:
+		elif self.repeat and len(self.playlist):
 			self.changeEntry(len(self.playlist) - 1)
 
 	def pagedown(self):
@@ -1814,84 +1479,45 @@ class YampScreenV33(Screen, InfoBarBase, InfoBarSeek, InfoBarNotifications, Help
 			self.resetScreenSaverTimer()
 		self.showYampScreenHideVideo()
 
-	def getSongLength(self, path=""):
-		length = ""
-		con, result = ConnectDatabase()
-		if con:
-			cursor = con.cursor()
-			try:
-				cursor.execute("SELECT length FROM Titles WHERE Titles.filename = ?;", (path,))
-				row = cursor.fetchone()
-				length = row[0] if row else ""
-			except Exception as e:
-				LOG('YampScreen: getSongLength: cursor.execute: EXCEPT: %s' % (str(e)), 'err')
-			cursor.close()
-			con.close()
-		if not length:  # not in the database
-			if path not in self.songLengths:
-				self.songLengths[path] = readID3Infos(path)[6]
-			length = self.songLengths[path]
-		if ":" not in length:  # n/a
-			return 0, 0
-		parts = [int(x) for x in length.split(":")]
-		return sum(x * 60 ** i for i, x in enumerate(reversed(parts[:-1]))), parts[-1]
-
-	def getAlbumInfo(self, ID=61, path=""):
-		con, result = ConnectDatabase()
-		self.AlbumPath = ""
-		self.AlbumArtist = ""
-		self.AlbumTitle = ""
-		if con:
-			cursor = con.cursor()
-			try:
-				cursor.execute("SELECT title_id, title, filename, Titles.artist_id, Artists.artist, Titles.album_id, Albums.album FROM Titles INNER JOIN Artists ON Titles.artist_id = Artists.artist_id INNER JOIN Albums ON Titles.album_id = Albums.album_id WHERE Titles.album_id = %d ORDER BY upper(title), upper(Albums.album);" % (ID))
-			except Exception as e:
-				LOG('YampScreen: getAlbumInfo: cursor.execute: EXCEPT: %s' % (str(e)), 'err')
-			for row in cursor:
-				self.AlbumPath = str(row[2])
-				self.AlbumArtist = str(row[4])
-				self.AlbumTitle = str(row[1])
-				break
-			cursor.close()
-			con.close()
-		else:
-			LOG('YampScreen: getAlbumInfo: con is none', 'err')
+	def readSongLengths(self, paths):
+		missing = [x for x in dict.fromkeys(paths) if x not in self.songLengths]
+		if missing:
+			lengths = {}
+			con, result = ConnectDatabase()
+			if con:
+				try:
+					for path in missing:
+						row = con.execute("SELECT length FROM Titles WHERE filename = ?;", (path,)).fetchone()
+						if row:
+							lengths[path] = row[0]
+				except DatabaseError as e:
+					LOG(f"YampScreen: readSongLengths: {e}", "err")
+				con.close()
+			for path in missing:
+				seconds = 0
+				for x in (lengths.get(path) or readID3Infos(path)[6]).split(":"):  # "3:45", "1:02:03" or "n/a"
+					seconds = seconds * 60 + (int(x) if x.isdigit() else 0)
+				self.songLengths[path] = seconds
 
 	def checkCoverScroll(self):
 		if config.plugins.yampmusicplayer.coverScrollTime.value == 0:
 			return
 		self.startcoverScrollTimer()
-		path = ""
-		if not self.screenSaverActive and not self.isVideoFullScreen:
-			if self.currList == "playlist":  # playlist
-				path = self.playlist.getServiceRefList()[self.playlist.getSelectionIndex()].getPath() or ""
-				self.updateMusicInformation(path, current=False)
-			elif self.currList == "filelist":
-				if self.filelist.getSelection()[1]:  # is directory
-					path = self.filelist.getFilename() or ""
-				self.updateMusicInformation(path, current=False)
-			else:  # dblist
-				try:
-					nav = self.dblist.getSelection().nav
-				except Exception as e:
-					nav = False
-					LOG('YampScreen: checkCoverScroll: dblist: nav: EXCEPT: %s' % (str(e)), 'err')
-				if nav and self.dblist.mode == ALBUMLIST:
-					pass
-				if not nav:
-					mode = self.dblist.mode
-					if mode >= TITLELIST or mode == ALBUMLIST:
-						path = self.dblist.getSelection().filename
-						try:
-							if mode == ALBUMLIST:
-								self.updateMusicInformation(path, current=False, isAlbum=True)
-							else:
-								self.updateMusicInformation(path, current=False)
-							self.updateMusicInformation(path, current=False)
-						except Exception as e:
-							LOG('YampScreen: checkCoverScroll: dblist: updateMusicInformation: EXCEPT: %s' % (str(e)), 'err')
-				else:  # no selection of files, overview
-					self.updateMusicInformation(clear=True, current=False)
+		if self.screenSaverActive or self.isVideoFullScreen:
+			return
+		if self.currList == "playlist":
+			sel = self.playlist.getSelection()
+			if sel:
+				self.updateMusicInformation(sel.getPath(), current=False)
+		elif self.currList == "filelist":
+			self.updateMusicInformation(self.filelist.getFilename(), current=False)
+		else:  # dblist
+			sel = self.dblist.getSelection()
+			mode = self.dblist.mode
+			if sel is None or sel.nav:  # overview
+				self.updateMusicInformation(clear=True, current=False)
+			elif mode >= TITLELIST or mode == ALBUMLIST:
+				self.updateMusicInformation(sel.filename, current=False, isAlbum=mode == ALBUMLIST)
 
 	def moveup(self):
 		if not self.screenSaverActive and not self.isVideoFullScreen:
@@ -1940,142 +1566,76 @@ class YampScreenV33(Screen, InfoBarBase, InfoBarSeek, InfoBarNotifications, Help
 # Add and Insert methods from YampFileList into PlayList
 
 	def addFile(self):
-		global secList, minList
 		f = self.filelist.getFilename()
-		if f.lower().endswith(".m3u") or f.lower().endswith(".pls") or f.lower().endswith(".e2pls"):
+		if f.lower().endswith(PLAYLIST_EXTENSIONS):
 			self.addExtPlaylist(f)
-		else:
-			ref = self.filelist.getServiceRef()
+		elif f:
 			self.addService(self.filelist.getServiceRef())
-			self.playlist.updateList()
-			if ref:
-				songmin, songsec = self.getSongLength(ref.getPath())
-				secList.append(songsec)
-				minList.append(songmin)
-			self.calcLenPlaylist()
-			self.updateNextSong()
+			self.playlistChanged()
 
 	def addAllFiles(self):
 		for x in self.filelist.getFileList():
-			if x[0][1] is False:  # ordinary file
-				f = x[0][0].getPath()
-				if f.lower().endswith(".m3u") or f.lower().endswith(".pls") or f.lower().endswith(".e2pls"):
-					pass  # don't copy playlists
-				else:
-					self.addService(x[0][0])
-		self.playlist.updateList()
-		self.updateNextSong()
-
-	def addDir(self, dir, recursive=True):
-		filelist = YampFileList(dir, matchingPattern=r"(?i)^.*\.(mp2|mp3|ogg|ts|wav|m3u|pls|e2pls|mpg|vob|avi|divx|m4v|mkv|mp4|m4a|dat|flac|mov|m2ts)", useServiceRef=True, showMountpoints=False, isTop=True)
-		for x in filelist.getFileList():
-			if x[0][1] is True:  # isDir
-				if recursive and x[0][0] != dir:
-					self.addDir(x[0][0])
-			else:
+			if x[0][0] and not x[0][1] and not x[0][0].getPath().lower().endswith(PLAYLIST_EXTENSIONS):  # don't copy playlists
 				self.addService(x[0][0])
-		self.playlist.updateList()
-		self.updateNextSong()
 
-	def addExtPlaylist(self, pl):
-		global secList, minList
-		ext = splitext(pl)[1]
-		if ext in self.playlistparsers:
-			playlistParser = self.playlistparsers[ext]()
-			plist = playlistParser.open(pl)
-			if plist:
-				for x in plist:
-					try:
-						songmin, songsec = self.getSongLength(x.getPath())
-						secList.append(songsec)
-						minList.append(songmin)
-						self.playlist.addService(x.ref)  # No layout change for playlists
-					except Exception as e:
-						LOG('YampScreen: addExtPlaylist: EXCEPT: %s' % (str(e)), 'err')
-				self.playlist.updateList()
-				self.calcLenPlaylist()
-				if ext == ".e2pls":
-					self.extPlaylistName = splitext(basename(pl))[0]
+	def findTitles(self, path, recursive):
+		extensions = [x for x in MEDIA_EXTENSIONS if x not in PLAYLIST_EXTENSIONS]
+		return YampFileList.findFiles(path, extensions, recursive)
+
+	def addDir(self, path, recursive=True):
+		for ref in self.findTitles(path, recursive):
+			self.addService(ref)
+
+	def insertDir(self, path, recursive=False):
+		for index, ref in enumerate(self.findTitles(path, recursive), self.playlist.getPlayingIndex() + 1):
+			self.insertService(index, ref)
+
+	def readExtPlaylist(self, filename):
+		ext = splitext(filename)[1].lower()
+		plist = self.playlistparsers[ext]().open(filename) if ext in self.playlistparsers else None
+		if plist and ext == ".e2pls":
+			self.extPlaylistName = splitext(basename(filename))[0]
+		return [x.ref for x in plist or []]
+
+	def addExtPlaylist(self, filename):
+		for ref in self.readExtPlaylist(filename):
+			self.playlist.addService(ref)  # No layout change for playlists
+		self.playlistChanged()
 
 	def insertFile(self):
 		f = self.filelist.getFilename()
-		ext = splitext(f)[1]
-		if ext in (".m3u", ".pls", ".e2pls"):
+		index = self.playlist.getPlayingIndex() + 1
+		if f.lower().endswith(PLAYLIST_EXTENSIONS):
 			self.insertExtPlaylist(f)
-			return False
-		else:
-			ref = self.filelist.getServiceRef()
-			newIdx = self.playlist.getCurrentIndex() + 1
-			self.insertService(newIdx, ref)
-			self.insertEntryLenLists(ref, newIdx)
-			self.calcLenPlaylist()
-			self.playlist.updateList()
-			self.updateNextSong()
-			return True
+		elif f:
+			self.insertService(index, self.filelist.getServiceRef())
 
-	def insertDir(self, dir, recursive=False):
-		filelist = YampFileList(dir, matchingPattern=r"(?i)^.*\.(mp2|mp3|ogg|ts|wav|m3u|pls|e2pls|mpg|vob|avi|divx|m4v|mkv|mp4|m4a|dat|flac|mov|m2ts)", useServiceRef=True, showMountpoints=False, isTop=True)
-		for x in reversed(filelist.getFileList()):
-			if x[0][1] is False:  # not isDir and recursive
-				self.insertService(self.playlist.getCurrentIndex() + 1, x[0][0])
-		self.recalcLenListsComplete()
-		self.playlist.updateList()
-		self.updateNextSong()
+	def insertExtPlaylist(self, filename):
+		for index, ref in enumerate(self.readExtPlaylist(filename), self.playlist.getPlayingIndex() + 1):
+			self.playlist.insertService(index, ref)
 
-	def insertExtPlaylist(self, pl):
-		ext = splitext(pl)[1]
-		if ext in self.playlistparsers:
-			playlistParser = self.playlistparsers[ext]()
-			plist = playlistParser.open(pl)
-			if plist:
-				for x in plist:
-					self.insertService(self.playlist.getCurrentIndex() + 1, x.ref)
-				self.playlist.updateList()
-				self.updateNextSong()
-				if ext == ".e2pls":
-					self.extPlaylistName = splitext(basename(pl))[0]
-
-#
-# Add and Insert methods from DatabaseList into PlayList
-#
-	def addCategory(self, query, mode="append", pos=0):
-		con, result = ConnectDatabase()
-		mypos = 0
-		addMode = mode
-		if addMode == "insert":
-			mypos = pos - 1
-		if con is not None:
-			con.text_factory = str
-			cursor = con.cursor()
-			mode = self.dblist.mode
-			if mode in (ARTISTLIST, SEARCHARTISTLIST):
-				if config.plugins.yampmusicplayer.titleOnlyOnceInSelection.value:
-					cursor.execute("SELECT min(title_id), sref, title, Artists.artist FROM Titles INNER JOIN Artists ON Titles.artist_id = Artists.artist_id WHERE Titles.artist_id = %d GROUP BY upper(title);" % (query))
-				else:
-					cursor.execute("SELECT title_id, sref, title, Artists.artist FROM Titles INNER JOIN Artists ON Titles.artist_id = Artists.artist_id INNER JOIN Albums ON Titles.album_id = Albums.album_id WHERE Titles.artist_id = %d ORDER BY upper(title), upper(Albums.album);" % (query))
-			elif mode in (ALBUMLIST, ARTISTALBUMLIST, GENREALBUMLIST, SEARCHALBUMLIST, DATEALBUMLIST):
-				cursor.execute("SELECT title_id, sref, title, Artists.artist FROM Titles INNER JOIN Artists ON Titles.artist_id = Artists.artist_id INNER JOIN Albums ON Titles.album_id = Albums.album_id WHERE Titles.album_id = %d ORDER BY tracknr, filename;" % (query))
-			elif mode in (GENRELIST, SEARCHGENRELIST):
-				if config.plugins.yampmusicplayer.titleOnlyOnceInSelection.value:
-					cursor.execute("SELECT min(title_id), sref, title, Artists.artist FROM Titles INNER JOIN Artists ON Titles.artist_id = Artists.artist_id WHERE Titles.genre_id = %d GROUP BY upper(title);" % (query))
-				else:
-					cursor.execute("SELECT title_id, sref, title, Artists.artist FROM Titles INNER JOIN Artists ON Titles.artist_id = Artists.artist_id INNER JOIN Albums ON Titles.album_id = Albums.album_id WHERE Titles.genre_id = %d ORDER BY upper(title), upper(Albums.album);" % (query))
-			elif mode in (DATELIST, SEARCHDATELIST):
-				if config.plugins.yampmusicplayer.titleOnlyOnceInSelection.value:
-					cursor.execute("SELECT min(title_id), sref, title, Artists.artist FROM Titles INNER JOIN Artists ON Titles.artist_id = Artists.artist_id WHERE Titles.date_id = %d GROUP BY upper(title);" % (query))
-				else:
-					cursor.execute("SELECT title_id, sref, title, Artists.artist FROM Titles INNER JOIN Artists ON Titles.artist_id = Artists.artist_id INNER JOIN Albums ON Titles.album_id = Albums.album_id WHERE Titles.date_id = %d ORDER BY upper(title), upper(Albums.album);" % (query))
-			for row in cursor:
-				sref = ServiceReference(row[1])
-				if addMode == "append":
-					self.addService(sref.ref, row[2], row[3])
-				else:
-					mypos += 1
-					self.insertService(mypos, sref.ref, row[2], row[3])
-			self.playlist.updateList()
-			self.updateNextSong()
-			cursor.close()
-			con.close()
+	# selected entry of the database list, for categories (artist, album ...) all their titles
+	def addDatabaseEntry(self, insert=False):
+		sel = self.dblist.getSelection()
+		mode = self.dblist.mode
+		if sel is None or sel.nav or mode == MENULIST:
+			return
+		if mode in (PLAYLISTLIST, SEARCHPLAYLISTLIST):
+			if insert:
+				self.insertExtPlaylist(sel.filename)
+			else:
+				self.addExtPlaylist(sel.filename)
+			return
+		titles = [(sel.ref, sel.title, sel.artist)]
+		if mode in TITLESOFCATEGORY:
+			titlesMode, idName = TITLESOFCATEGORY[mode]
+			titles = [(x[12], x[1], x[4]) for x in self.readTitles(titlesMode, getattr(sel, idName))]
+		for index, (sref, title, artist) in enumerate(titles, self.playlist.getPlayingIndex() + 1):
+			ref = ServiceReference(sref).ref
+			if insert:
+				self.insertService(index, ref, title, artist)
+			else:
+				self.addService(ref, title, artist)
 
 # Add and Insert helper methods
 	def addService(self, ref, title="", artist=""):
@@ -2111,65 +1671,33 @@ class YampScreenV33(Screen, InfoBarBase, InfoBarSeek, InfoBarNotifications, Help
 # dblist actions
 # For navigation, the dblist maintains its own stack
 	def dblistActions(self):
-		global secList, minList
-		try:
-			navx = self.dblist.getSelection().nav
-		except Exception:
-			navx = False
-		if navx:
+		sel = self.dblist.getSelection()
+		if sel is None:
+			return
+		mode = self.dblist.mode
+		index = self.dblist.getSelectionIndex()
+		if sel.nav:
 			entry = self.popDblistStack()
 			self.buildDbMenuList(mode=entry.mode, query=entry.query, menutitle=entry.menutitle, queryString=entry.queryString)
 			self.dblist.moveToIndex(entry.selIndex)
+		elif mode == MENULIST:
+			menu = ((PLAYLISTLIST, _("E x t .  P l a y l i s t s")), (ARTISTLIST, _("A r t i s t s")), (ALBUMLIST, _("A l b u m s")), (TITLELIST, _("T i t l e s")), (GENRELIST, _("G e n r e s")), (DATELIST, _("D a t e s")))
+			self.pushDblistStack(index)
+			self.buildDbMenuList(mode=menu[index][0], menutitle=menu[index][1])
+		elif mode in TITLESOFCATEGORY:
+			titlesMode, idName = TITLESOFCATEGORY[mode]
+			titles = {
+				"artistID": _("Artist") + ":  " + sel.artist,
+				"albumID": _("Album") + ":  " + " - ".join(x for x in (sel.album, sel.artist) if x),
+				"genreID": _("Genre") + ":  " + sel.genre,
+				"dateID": _("Year") + ":  " + sel.date,
+			}
+			self.pushDblistStack(index)
+			self.buildDbMenuList(mode=titlesMode, query=getattr(sel, idName), menutitle=titles[idName])
 		else:
-			numChoice = self.dblist.getSelectionIndex()
-			mode = self.dblist.mode
-			if mode == MENULIST:
-				self.pushDblistStack(numChoice)
-				if numChoice == 0:
-					self.buildDbMenuList(mode=PLAYLISTLIST, menutitle=_("E x t .  P l a y l i s t s"))
-				elif numChoice == 1:
-					self.buildDbMenuList(mode=ARTISTLIST, menutitle=_("A r t i s t s"))
-				elif numChoice == 2:
-					self.buildDbMenuList(mode=ALBUMLIST, menutitle=_("A l b u m s"))
-				elif numChoice == 3:
-					self.buildDbMenuList(mode=TITLELIST, menutitle=_("T i t l e s"))
-				elif numChoice == 4:
-					self.buildDbMenuList(mode=GENRELIST, menutitle=_("G e n r e s"))
-				elif numChoice == 5:
-					self.buildDbMenuList(mode=DATELIST, menutitle=_("D a t e s"))
-			elif mode in (ARTISTLIST, SEARCHARTISTLIST):
-				self.pushDblistStack(numChoice)
-				choice = self.dblist.getSelection()
-				self.buildDbMenuList(mode=ARTISTTITLELIST, query=choice.artistID, menutitle=_('Artist') + ':  ' + choice.artist)
-			elif mode in (ALBUMLIST, ARTISTALBUMLIST, GENREALBUMLIST, SEARCHALBUMLIST):
-				self.pushDblistStack(numChoice)
-				choice = self.dblist.getSelection()
-				self.buildDbMenuList(mode=ALBUMTITLELIST, query=choice.albumID, menutitle=_('Album') + ':  ' + choice.album + ' - ' + choice.artist)
-			elif mode in (GENRELIST, SEARCHGENRELIST):
-				self.pushDblistStack(numChoice)
-				choice = self.dblist.getSelection()
-				self.buildDbMenuList(mode=GENRETITLELIST, query=choice.genreID, menutitle=_('Genre') + ':  ' + choice.genre)
-			elif mode in (DATELIST, SEARCHDATELIST):
-				self.pushDblistStack(numChoice)
-				choice = self.dblist.getSelection()
-				self.buildDbMenuList(mode=DATETITLELIST, query=choice.dateID, menutitle=_('Year') + ':  ' + choice.date)
-			elif mode in (PLAYLISTLIST, SEARCHPLAYLISTLIST):
-				self.addExtPlaylist(self.dblist.getSelection().filename)
-			elif mode >= TITLELIST:
-				sref = ServiceReference(self.dblist.getSelection().ref)
-				self.addService(sref.ref, self.dblist.getSelection().title, self.dblist.getSelection().artist)
-				try:
-					try:
-						t = datetime.strptime(self.dblist.getSelection().length, '%M:%S')
-					except Exception:
-						t = datetime.strptime("00:00", '%M:%S')
-					secList.append(t.second)
-					minList.append(t.minute)
-				except Exception as e:
-					LOG('YampScreen: dbListAction: adddservice: EXCEPT: %s' % (str(e)), 'err')
-				self.playlist.updateList()
-				self.calcLenPlaylist()
-				self.updateNextSong()
+			self.addDatabaseEntry()
+			self.playlistChanged()
+			if mode >= TITLELIST:
 				self.movedown()
 
 	def startupChecks(self):
@@ -2178,56 +1706,14 @@ class YampScreenV33(Screen, InfoBarBase, InfoBarSeek, InfoBarNotifications, Help
 			msgboxType = MessageBox.TYPE_INFO
 			self.session.open(MessageBox, msg, type=msgboxType, timeout=30)
 		self.checkDatabaseConnection()
-		self.findClockElement()
 		self.loadLastPlaylist()
-		try:
-			if len(self.playlist) > 0:
-				if config.plugins.yampmusicplayer.startImmediate.value:  # Start playlist immediate
-					self.changeEntry(self.playlist.getSelectionIndex())
-					self.startScreenSaverTimer()
-				else:  # show selected songinfos
-					artist = title = album = path = ''
-					if self.currList == "playlist":
-						try:
-							path = self.playlist.getServiceRefList()[self.playlist.getSelectionIndex()].getPath()
-							if path is not None:
-								self.updateMusicInformation(path)
-						except Exception as e:
-							LOG('YampScreen: startupChecks: checkMusicInfo: EXCEPT: %s' % (str(e)), 'err')
-		except Exception as e:
-			LOG('YampScreen: startupChecks: checkplaylist: EXCEPT: %s' % (str(e)), 'err')
-		# info DB Upgrade V332
-		msg = ''
-		if self.dbUpgradeInfo332 == 1 or self.dbUpgradeInfo332 > 999:
-			msg = _('Database has been upgraded to V3.3.2. ID3-tag AlbumArtist is recognized now. You should rescan at least your Sampler-Albums (various artists) into the database...')
-		elif self.dbUpgradeInfo332 < 0:
-			msg = _('There was an error when upgrading the Database to V3.3.2 (or database not existing). To get all advantages from the new DB options, think about deleting the database and rebuild it by re-inserting all files...')
-		elif self.dbUpgradeInfo332 == 999:
-			if config.plugins.yampmusicplayer.searchFanart.value != 'off':
-				msg = _('Database has been upgraded to V3.3.2, but the database is empty. Online-search for fanart-pictures has been deactivated. To get all advantages from the new DB options, think about adding files to the database... As long as the online search is deactivated, you will not see this message again!')
-				config.plugins.yampmusicplayer.searchFanart.value = 'off'
-				config.plugins.yampmusicplayer.searchFanart.save()
-				self.searchFanartConfig = config.plugins.yampmusicplayer.searchFanart.value
-		if msg:
-			self.session.open(MessageBox, msg, type=MessageBox.TYPE_INFO, timeout=20)
-		# info DB Upgrade V331
-		msg = ''
-		if self.dbUpgradeInfo331 > 1000:
-			msg = _("DB-Upgrade to V3.3.1:\n%d titles have been actualized to the new feature 'Several Albums Greatest Hits separated by Artist possible'.\nPlease check ..." % (self.dbUpgradeInfo331 - 1000))
-		if msg:
-			self.session.open(MessageBox, msg, type=MessageBox.TYPE_INFO, timeout=30)
-		if self.dbUpgradeInfo331 == 1 or self.dbUpgradeInfo331 > 999:
-			msg = _('Database has been upgraded to V3.3.1. To get all advantages from the new DB options, you should actualize the database. Just insert all your files again to the database...')
-		elif self.dbUpgradeInfo331 < 0:
-			msg = _('There was an error when upgrading the Database to V3.3.1 (or database not existing). To get all advantages from the new DB options, think about deleting the database and rebuild it by re-inserting all files...')
-		elif self.dbUpgradeInfo331 == 999:
-			if config.plugins.yampmusicplayer.searchFanart.value != 'off':
-				msg = _('Database has been upgraded to V3.3.1, but the database is empty. Online-search for fanart-pictures has been deactivated. To get all advantages from the new DB options, think about adding files to the database... As long as the online search is deactivated, you will not see this message again!')
-				config.plugins.yampmusicplayer.searchFanart.value = 'off'
-				config.plugins.yampmusicplayer.searchFanart.save()
-				self.searchFanartConfig = config.plugins.yampmusicplayer.searchFanart.value
-		if msg:
-			self.session.open(MessageBox, msg, type=MessageBox.TYPE_INFO, timeout=20)
+		if len(self.playlist) > 0:
+			if config.plugins.yampmusicplayer.startImmediate.value:  # Start playlist immediate
+				self.changeEntry(self.playlist.getSelectionIndex())
+				self.startScreenSaverTimer()
+			elif self.currList == "playlist":  # show selected songinfos
+				self.updateMusicInformation(self.playlist.getSelection().getPath())
+		self.showUpgradeInfo()
 		self.updatePlaylistInfo()
 		self.showCompleteScreen()
 		if self.playerState != STATE_PLAY:  # immediate start
@@ -2240,385 +1726,204 @@ class YampScreenV33(Screen, InfoBarBase, InfoBarSeek, InfoBarNotifications, Help
 		if config.plugins.yampmusicplayer.lastVersionDate.value < VERSIONDATE or config.plugins.yampmusicplayer.showHelpStart.value:
 			self.session.openWithCallback(self.helpScreenCB, YampHelpScreenV33)
 
+	def showUpgradeInfo(self):
+		messages = []
+		setting = config.plugins.yampmusicplayer.searchFanart
+		if self.dbUpgradeInfo332 == DB_EMPTY:
+			if setting.value != "off":
+				messages.append(_("The database is empty. Online-search for fanart-pictures has been deactivated. To get all advantages from the database, think about adding files to it... As long as the online search is deactivated, you will not see this message again!"))
+				setting.value = "off"
+				setting.save()
+				self.searchFanartConfig = setting.value
+		elif self.dbUpgradeInfo332 == DB_ERROR:
+			messages.append(_("There was an error when upgrading the database. To get all advantages from the new DB options, think about deleting the database and rebuild it by re-inserting all files..."))
+		else:
+			if self.dbUpgradeInfo331 > 0:
+				messages.append(_("DB-Upgrade to V3.3.1:\n%d titles have been updated to the new feature 'Several Albums Greatest Hits separated by Artist possible'.\nPlease check ...") % self.dbUpgradeInfo331)
+			if self.dbUpgradeInfo332 == DB_UPGRADED:
+				messages.append(_("Database has been upgraded to V3.3.2. ID3-tag AlbumArtist is recognized now. You should rescan at least your Sampler-Albums (various artists) into the database..."))
+		if messages:
+			self.session.open(MessageBox, "\n\n".join(messages), type=MessageBox.TYPE_INFO, timeout=30)
+
 	def checkDatabaseConnection(self):
 		dbPath = join(config.plugins.yampmusicplayer.databasePath.value, "yamp.db")
 		con, result = ConnectDatabase()
 		if con:
-			if result == 1:
-				self.session.open(MessageBox, _('Cannot open database file %s.') % (dbPath), type=MessageBox.TYPE_ERROR, timeout=15)
-			elif result == 2:
-				self.session.open(MessageBox, _('Cannot write to database %s. Maybe Read-Only?') % (dbPath), type=MessageBox.TYPE_ERROR, timeout=15)
 			con.close()
+		elif result == 1:
+			self.session.open(MessageBox, _('Cannot open database file %s.') % (dbPath), type=MessageBox.TYPE_ERROR, timeout=15)
+		else:
+			self.session.open(MessageBox, _('Cannot write to database %s. Maybe Read-Only?') % (dbPath), type=MessageBox.TYPE_ERROR, timeout=15)
 
 	def buildDbMenuList(self, mode=None, query=-1, menutitle="", queryString=""):
 		con, result = ConnectDatabase()
-		if con is not None:
-			con.text_factory = str
-			cursor = con.cursor()
-			if mode is not None:
-				self.dblist.setMode(mode)
-				if mode >= TITLELIST:
-					self.dblist.setLines(2)
-				else:
-					self.dblist.setLines(1)
-			self.dblist.setTitle(menutitle)
-			self.dblist.list = []
-			if self.dblist.mode == MENULIST:  # Main Menu
-				# Playlists
-				cursor.execute("SELECT COUNT (*) FROM Playlists;")
-				row = cursor.fetchone()
-				self.dblist.append(DblistEntryComponent(text=_("Playlists (%d)") % row[0]))
-				# Artists
-				if config.plugins.yampmusicplayer.dbArtistReduce.value:
-					sql = 'SELECT artistShort FROM Artists GROUP BY artistShort;'
-					cursor.execute(sql)
-					row = cursor.fetchall()
-					count = len(row)
-				else:
-					cursor.execute("SELECT COUNT (*) FROM Artists;")
-					row = cursor.fetchone()
-					count = row[0]
-				self.dblist.append(DblistEntryComponent(text=_("Artists (%d)") % count))
-				# Albums
-				cursor.execute("SELECT COUNT (*) FROM Albums;")
-				row = cursor.fetchone()
-				self.dblist.append(DblistEntryComponent(text=_("Albums (%d)") % row[0]))
-				# Titles
-				cursor.execute("SELECT COUNT (*) FROM Titles;")
-				row = cursor.fetchone()
-				self.dblist.append(DblistEntryComponent(text=_("Titles (%d)") % row[0]))
-				# Genres
-				cursor.execute("SELECT COUNT (*) FROM Genres;")
-				row = cursor.fetchone()
-				self.dblist.append(DblistEntryComponent(text=_("Genres (%d)") % row[0]))
-				# Dates
-				try:
-					sql = 'SELECT substr(Dates.date,1,4) FROM Dates GROUP BY substr(Dates.date,1,4)'
-					cursor.execute(sql)
-					rows = cursor.fetchall()
-					self.dblist.append(DblistEntryComponent(text=_("Years (%d)") % len(rows)))
-				except Exception as e:
-					LOG('YampScreen: buildDbMenuList: Dates: EXCEPT: %s' % (str(e)), 'err')
-				self.dblist.updateList()
-			else:  # Lists
+		if con is None:
+			return
+		if mode is not None:
+			self.dblist.setMode(mode)
+			self.dblist.setLines(2 if mode >= TITLELIST else 1)
+		mode = self.dblist.mode
+		self.dblist.setTitle(menutitle)
+		self.dblist.list = []
+		try:
+			if mode == MENULIST:
+				for entry in self.readMainMenu(con):
+					self.dblist.append(entry)
+			else:
 				self.dblist.append(DblistEntryComponent(text=_("[back]"), nav=True))
-				if self.dblist.mode == PLAYLISTLIST:
-					cursor.execute("SELECT playlist_id, playlist_title, playlist_filename FROM Playlists ORDER BY upper(playlist_title);")
-					for row in cursor:
-						self.dblist.append(DblistEntryComponent(titleID=row[0], text=row[1], title=row[1], filename=row[2]))
-				elif self.dblist.mode == SEARCHPLAYLISTLIST:
-					cursor.execute("SELECT playlist_id, playlist_title, playlist_filename FROM Playlists WHERE playlist_filename LIKE ? ORDER BY upper(playlist_title);", (queryString,))
-					for row in cursor:
-						self.dblist.append(DblistEntryComponent(titleID=row[0], text=row[1], title=row[1], filename=row[2]))
-				elif self.dblist.mode == ARTISTLIST:
-					if len(self.dbArtistList) == 0:
-						if config.plugins.yampmusicplayer.dbArtistReduce.value:
-							cursor.execute("SELECT Artists.artist_id, Artists.artistShort, COUNT (*) FROM Titles INNER JOIN Artists ON Titles.artist_id = Artists.artist_id GROUP BY Artists.artistShort ORDER BY upper(Artists.artistShort);")
-						else:
-							cursor.execute("SELECT Artists.artist_id, Artists.artist, COUNT (*) FROM Titles INNER JOIN Artists ON Titles.artist_id = Artists.artist_id GROUP BY Titles.artist_id ORDER BY upper(Artists.artist);")
-						for row in cursor:
-							self.dblist.append(DblistEntryComponent(text="%s (%d)" % (row[1], row[2]), artistID=row[0], artist=row[1]))
-						self.dbArtistList = self.dblist.list[:]  # cache artist list
-					else:
-						self.dblist.list = self.dbArtistList[:]
-				elif self.dblist.mode == SEARCHARTISTLIST:
-					cursor.execute("SELECT Artists.artist_id, Artists.artist, COUNT (*) FROM Titles INNER JOIN Artists ON Titles.artist_id = Artists.artist_id WHERE Artists.artist LIKE ? GROUP BY Titles.artist_id ORDER BY upper(Artists.artist);", (queryString,))
-					for row in cursor:
-						self.dblist.append(DblistEntryComponent(text="%s (%d)" % (row[1], row[2]), artistID=row[0], artist=row[1]))
-				elif self.dblist.mode == ALBUMLIST:
-					if len(self.dbAlbumList) == 0:
-						cursor.execute("SELECT Albums.album_id, Albums.album, Artists.artist, Titles.filename, COUNT (*) FROM Titles INNER JOIN Albums ON Titles.album_id = Albums.album_id INNER JOIN Artists ON Titles.albumartist_id = Artists.artist_id GROUP By Albums.album_id ORDER BY upper(Albums.album);")
-						for row in cursor:
-							try:
-								self.dblist.append(DblistEntryComponent(text="%s - %s (%d)" % (row[1], row[2], row[4]), albumID=row[0], album=row[1], artist=row[2], filename=row[3]))
-							except Exception:
-								LOG('YampScreen: buildDbMenuList: APPEND: EXCEPT: filename: %s' % ('filename'), 'err')
-						self.dbAlbumList = self.dblist.list[:]  # cache album list
-					else:
-						self.dblist.list = self.dbAlbumList[:]
-				elif self.dblist.mode == SEARCHALBUMLIST:
-					cursor.execute("SELECT Albums.album_id, Albums.album, COUNT (*) FROM Titles INNER JOIN Albums ON Titles.album_id = Albums.album_id WHERE Albums.album LIKE ? GROUP BY Titles.album_id ORDER BY Albums.album;", (queryString,))
-					for row in cursor:
-						self.dblist.append(DblistEntryComponent(text="%s (%d)" % (row[1], row[2]), albumID=row[0], album=row[1]))
-				elif self.dblist.mode == ARTISTALBUMLIST:
-					cursor.execute("SELECT Albums.album_id, Albums.album FROM Titles INNER JOIN Albums ON Titles.album_id = Albums.album_id WHERE Titles.artist_id = %d GROUP BY Titles.album_id ORDER BY upper(Albums.album);" % (query))
-					for row in cursor:
-						self.dblist.append(DblistEntryComponent(text="%s" % (row[1]), albumID=row[0], album=row[1]))
-				elif self.dblist.mode == GENREALBUMLIST:
-					cursor.execute("SELECT Albums.album_id, Albums.album FROM Titles INNER JOIN Albums ON Titles.album_id = Albums.album_id WHERE Titles.genre_id = %d GROUP BY Titles.album_id ORDER BY upper(Albums.album);" % (query))
-					for row in cursor:
-						self.dblist.append(DblistEntryComponent(text="%s" % (row[1]), albumID=row[0], album=row[1]))
-				elif self.dblist.mode == GENRELIST:
-					cursor.execute("SELECT Genres.genre_id,Genres.genre, COUNT (*) FROM Titles INNER JOIN Genres ON Titles.genre_id = Genres.genre_id GROUP BY Titles.genre_id ORDER BY Genres.genre;")
-					for row in cursor:
-						self.dblist.append(DblistEntryComponent(text="%s (%d)" % (row[1], row[2]), genreID=row[0], genre=row[1]))
-				elif self.dblist.mode == SEARCHGENRELIST:
-					cursor.execute("SELECT Genres.genre_id,Genres.genre, COUNT (*) FROM Titles INNER JOIN Genres ON Titles.genre_id = Genres.genre_id WHERE Genres.genre LIKE ? GROUP BY Titles.genre_id ORDER BY Genres.genre;", (queryString,))
-					for row in cursor:
-						self.dblist.append(DblistEntryComponent(text="%s (%d)" % (row[1], row[2]), genreID=row[0], genre=row[1]))
-				elif self.dblist.mode == DATELIST:
-					try:
-						cursor.execute("SELECT Dates.date_id,Dates.date, COUNT (*) FROM Titles INNER JOIN Dates ON Titles.date_id = Dates.date_id GROUP BY Titles.date_id ORDER BY Dates.date;")
-						for row in cursor:
-							self.dblist.append(DblistEntryComponent(text="%s (%d)" % (row[1], row[2]), dateID=row[0], date=row[1]))
-					except Exception:
-						LOG('YampScreen: buildDbMenuList: EXCEPT NO DATE IN DATABASE', 'err')
-						self.session.open(MessageBox, _("No Year in Database, see Documentation"), type=MessageBox.TYPE_INFO, timeout=20)
-				elif self.dblist.mode == SEARCHDATELIST:
-					try:
-						cursor.execute("SELECT Dates.date_id,Dates.date, COUNT (*) FROM Titles INNER JOIN Dates ON Titles.date_id = Dates.date_id WHERE Dates.date LIKE ? GROUP BY Titles.date_id ORDER BY Dates.date;", (queryString,))
-						for row in cursor:
-							self.dblist.append(DblistEntryComponent(text="%s (%d)" % (row[1], row[2]), genreID=row[0], genre=row[1]))
-					except Exception:
-						pass
-				elif self.dblist.mode == TITLELIST:
-					if len(self.dbTitleList) == 0:
-						cursor.execute("SELECT title_id, title, filename, Titles.artist_id, Artists.artist, Titles.album_id, Albums.album, Titles.genre_id, Genres.genre, date, length, tracknr, sref FROM Titles INNER JOIN Artists ON Titles.artist_id = Artists.artist_id INNER JOIN Albums ON Titles.album_id = Albums.album_id INNER JOIN Genres ON Titles.genre_id = Genres.genre_id ORDER BY upper(title), upper(Albums.album);")
-						for row in cursor:
-							self.dblist.append(DblistEntryComponent(titleID=row[0], title=row[1], filename=row[2], artistID=row[3], artist=row[4], albumID=row[5], album=row[6], genreID=row[7], genre=row[8], date=row[9], length=row[10], tracknr=row[11], ref=row[12]))
-						self.dbTitleList = self.dblist.list[:]  # cache title list
-					else:
-						self.dblist.list = self.dbTitleList[:]
-				elif self.dblist.mode == ARTISTTITLELIST:
-					sqlBase = 'SELECT title_id, title, filename, Titles.artist_id, Artists.artist, Titles.album_id, Albums.album, Titles.genre_id, Genres.genre, date, length, tracknr, sref FROM Titles INNER JOIN Artists ON Titles.artist_id = Artists.artist_id INNER JOIN Albums ON Titles.album_id = Albums.album_id INNER JOIN Genres ON Titles.genre_id = Genres.genre_id WHERE '
-					sqlOrder = ' ORDER BY upper(title), upper(Albums.album);'
-					if query == -1:
-						return
-					if config.plugins.yampmusicplayer.dbArtistReduce.value:
-						sql = sqlBase + self.getSqlArtistShort(cursor, query)
-					else:
-						sql = sqlBase + 'Titles.artist_id = %d ' % (query)
-					try:
-						if config.plugins.yampmusicplayer.titleOnlyOnceInSelection.value:
-							sql = sql + 'GROUP BY upper(title)' + sqlOrder
-						else:
-							sql = sql + sqlOrder
-						cursor.execute(sql)
-					except Exception:
-						pass  # prevent green screen after update without "artistShort"
-					try:
-						for row in cursor:
-							self.dblist.append(DblistEntryComponent(titleID=row[0], title=row[1], filename=row[2], artistID=row[3], artist=row[4], albumID=row[5], album=row[6], genreID=row[7], genre=row[8], date=row[9], length=row[10], tracknr=row[11], ref=row[12]))
-					except Exception:
-						pass  # prevent green screen after update without "artistShort"
-				elif self.dblist.mode == ALBUMTITLELIST:
-					cursor.execute("SELECT title_id, title, filename, Titles.artist_id, Artists.artist, Titles.album_id, Albums.album, Titles.genre_id, Genres.genre, date, length, tracknr, sref FROM Titles INNER JOIN Artists ON Titles.artist_id = Artists.artist_id INNER JOIN Albums ON Titles.album_id = Albums.album_id INNER JOIN Genres ON Titles.genre_id = Genres.genre_id WHERE Titles.album_id = %d ORDER BY tracknr, filename;" % (query))
-					for row in cursor:
-						if row[11] > 999:
-							txtTrack = str(row[11] // 1000) + '-' + str(row[11] % 1000)
-						else:
-							txtTrack = str(row[11])
-						self.dblist.append(DblistEntryComponent(txtTrack + '. ', titleID=row[0], title=row[1], filename=row[2], artistID=row[3], artist=row[4], albumID=row[5], album=row[6], genreID=row[7], genre=row[8], date=row[9], length=row[10], tracknr=row[11], ref=row[12]))
-				elif self.dblist.mode == GENRETITLELIST:
-					if config.plugins.yampmusicplayer.titleOnlyOnceInSelection.value:
-						cursor.execute("SELECT min(title_id), title, filename, Titles.artist_id, Artists.artist, Titles.album_id, Albums.album, Titles.genre_id, Genres.genre, date, length, tracknr, sref FROM Titles INNER JOIN Artists ON Titles.artist_id = Artists.artist_id INNER JOIN Albums ON Titles.album_id = Albums.album_id INNER JOIN Genres ON Titles.genre_id = Genres.genre_id WHERE Titles.genre_id = %d GROUP BY upper(title);" % (query))
-					else:
-						cursor.execute("SELECT title_id, title, filename, Titles.artist_id, Artists.artist, Titles.album_id, Albums.album, Titles.genre_id, Genres.genre, date, length, tracknr, sref FROM Titles INNER JOIN Artists ON Titles.artist_id = Artists.artist_id INNER JOIN Albums ON Titles.album_id = Albums.album_id INNER JOIN Genres ON Titles.genre_id = Genres.genre_id WHERE Titles.genre_id = %d ORDER BY upper(title), upper(Albums.album);" % (query))
-					for row in cursor:
-						self.dblist.append(DblistEntryComponent(titleID=row[0], title=row[1], filename=row[2], artistID=row[3], artist=row[4], albumID=row[5], album=row[6], genreID=row[7], genre=row[8], date=row[9], length=row[10], tracknr=row[11], ref=row[12]))
-				elif self.dblist.mode == DATETITLELIST:
-					if config.plugins.yampmusicplayer.titleOnlyOnceInSelection.value:
-						cursor.execute("SELECT min(title_id), title, filename, Titles.artist_id, Artists.artist, Titles.album_id, Albums.album, Titles.genre_id, Titles.date_id, Genres.genre, Dates.date, length, tracknr, sref FROM Titles INNER JOIN Artists ON Titles.artist_id = Artists.artist_id INNER JOIN Albums ON Titles.album_id = Albums.album_id INNER JOIN Genres ON Titles.genre_id = Genres.genre_id INNER JOIN Dates ON Titles.date_id = Dates.date_id WHERE Titles.date_id = %d GROUP BY upper(title);" % (query))
-					else:
-						cursor.execute("SELECT title_id, title, filename, Titles.artist_id, Artists.artist, Titles.album_id, Albums.album, Titles.genre_id, Titles.date_id, Genres.genre, Dates.date, length, tracknr, sref FROM Titles INNER JOIN Artists ON Titles.artist_id = Artists.artist_id INNER JOIN Albums ON Titles.album_id = Albums.album_id INNER JOIN Genres ON Titles.genre_id = Genres.genre_id INNER JOIN Dates ON Titles.date_id = Dates.date_id WHERE Titles.date_id = %d GROUP BY upper(title);" % (query))
-					for row in cursor:
-						self.dblist.append(DblistEntryComponent(titleID=row[0], title=row[1], filename=row[2], artistID=row[3], artist=row[4], albumID=row[5], album=row[6], genreID=row[7], genre=row[9], date=row[10], length=row[11], tracknr=row[12], ref=row[13]))
-				elif self.dblist.mode == SEARCHTITLELIST:
-					cursor.execute("SELECT title_id, title, filename, Titles.artist_id, Artists.artist, Titles.album_id, Albums.album, Titles.genre_id, Genres.genre, date, length, tracknr, sref FROM Titles INNER JOIN Artists ON Titles.artist_id = Artists.artist_id INNER JOIN Albums ON Titles.album_id = Albums.album_id INNER JOIN Genres ON Titles.genre_id = Genres.genre_id WHERE Titles.title LIKE ? ORDER BY upper(title), upper(Albums.album);", (queryString,))
-					for row in cursor:
-						self.dblist.append(DblistEntryComponent(titleID=row[0], title=row[1], filename=row[2], artistID=row[3], artist=row[4], albumID=row[5], album=row[6], genreID=row[7], genre=row[8], date=row[9], length=row[10], tracknr=row[11], ref=row[12]))
-				elif self.dblist.mode == SEARCHFILELIST:
-					cursor.execute("SELECT title_id, title, filename, Titles.artist_id, Artists.artist, Titles.album_id, Albums.album, Titles.genre_id, Genres.genre, date, length, tracknr, sref FROM Titles INNER JOIN Artists ON Titles.artist_id = Artists.artist_id INNER JOIN Albums ON Titles.album_id = Albums.album_id INNER JOIN Genres ON Titles.genre_id = Genres.genre_id WHERE Titles.filename LIKE ? ORDER BY upper(title), upper(Albums.album);", (queryString,))
-					for row in cursor:
-						self.dblist.append(DblistEntryComponent(titleID=row[0], title=row[1], filename=row[2], artistID=row[3], artist=row[4], albumID=row[5], album=row[6], genreID=row[7], genre=row[8], date=row[9], length=row[10], tracknr=row[11], ref=row[12]))
-				elif self.dblist.mode == SEARCHARTISTTITLELIST:
-					if config.plugins.yampmusicplayer.titleOnlyOnceInSelection.value:
-						cursor.execute("SELECT min(title_id), title, filename, Titles.artist_id, Artists.artist, Titles.album_id, Albums.album, Titles.genre_id, Genres.genre, date, length, tracknr, sref FROM Titles INNER JOIN Artists ON Titles.artist_id = Artists.artist_id INNER JOIN Albums ON Titles.album_id = Albums.album_id INNER JOIN Genres ON Titles.genre_id = Genres.genre_id WHERE Artists.artist LIKE ? GROUP BY upper(title);", (queryString,))
-					else:
-						cursor.execute("SELECT title_id, title, filename, Titles.artist_id, Artists.artist, Titles.album_id, Albums.album, Titles.genre_id, Genres.genre, date, length, tracknr, sref FROM Titles INNER JOIN Artists ON Titles.artist_id = Artists.artist_id INNER JOIN Albums ON Titles.album_id = Albums.album_id INNER JOIN Genres ON Titles.genre_id = Genres.genre_id WHERE Artists.artist LIKE ? ORDER BY upper(title), upper(Albums.album);", (queryString,))
-					for row in cursor:
-						self.dblist.append(DblistEntryComponent(titleID=row[0], title=row[1], filename=row[2], artistID=row[3], artist=row[4], albumID=row[5], album=row[6], genreID=row[7], genre=row[8], date=row[9], length=row[10], tracknr=row[11], ref=row[12]))
-				elif self.dblist.mode == SEARCHALBUMTITLELIST:
-					cursor.execute("SELECT title_id, title, filename, Titles.artist_id, Artists.artist, Titles.album_id, Albums.album, Titles.genre_id, Genres.genre, date, length, tracknr, sref FROM Titles INNER JOIN Artists ON Titles.artist_id = Artists.artist_id INNER JOIN Albums ON Titles.album_id = Albums.album_id INNER JOIN Genres ON Titles.genre_id = Genres.genre_id WHERE Albums.album LIKE ? ORDER BY tracknr, filename;", (queryString,))
-					for row in cursor:
-						self.dblist.append(DblistEntryComponent(titleID=row[0], title=row[1], filename=row[2], artistID=row[3], artist=row[4], albumID=row[5], album=row[6], genreID=row[7], genre=row[8], date=row[9], length=row[10], tracknr=row[11], ref=row[12]))
-				self.dblist.updateList()
-				if len(self.dblist) > 1:
-					self.dblist.moveToIndex(1)
-			cursor.close()
-			con.close()
-			self.currDblist = DblistStackEntry(self.dblist.mode, query, self.dblist.getSelectionIndex(), menutitle, queryString)  # for refresh after DB changes
+				if mode in self.dbCache:
+					self.dblist.list = self.dbCache[mode][:]
+				else:
+					entries = self.readCategory(con, mode, query, queryString) if mode < TITLELIST else self.readTitleEntries(con, mode, query, queryString)
+					for entry in entries:
+						self.dblist.append(entry)
+					if mode in (ARTISTLIST, ALBUMLIST, TITLELIST):  # the long ones
+						self.dbCache[mode] = self.dblist.list[:]
+		except DatabaseError as e:
+			LOG(f"YampScreen: buildDbMenuList: {e}", "err")
+		con.close()
+		self.dblist.updateList()
+		if mode != MENULIST and len(self.dblist) > 1:
+			self.dblist.moveToIndex(1)
+		self.currDblist = DblistStackEntry(mode, query, self.dblist.getSelectionIndex(), menutitle, queryString)  # for refresh after DB changes
 
-	def getSqlArtistShort(self, cursor, artistID):
-		sql = 'SELECT Artists.artistShort from Artists WHERE artist_id = %d;' % (artistID)
-		cursor.execute(sql)
-		row = cursor.fetchone()  # Name of ArtistShort
-		sql2 = "SELECT Artists.artist_id FROM Artists WHERE artistShort = ?;"
-		cursor.execute(sql2, (row[0],))
-		row2 = cursor.fetchall()  # get List of Tuples of all artistIds of artistShort
-		SQL = ''
-		for id in row2:
-			SQL += 'OR Titles.artist_id = %d ' % (id[0])
-		SQL = SQL.replace('OR', '', 1)
-		return (SQL)
+	def readMainMenu(self, con):
+		artists = "SELECT COUNT (DISTINCT artistShort) FROM Artists;" if config.plugins.yampmusicplayer.dbArtistReduce.value else "SELECT COUNT (*) FROM Artists;"
+		menu = (
+			(_("Playlists (%d)"), "SELECT COUNT (*) FROM Playlists;"),
+			(_("Artists (%d)"), artists),
+			(_("Albums (%d)"), "SELECT COUNT (*) FROM Albums;"),
+			(_("Titles (%d)"), "SELECT COUNT (*) FROM Titles;"),
+			(_("Genres (%d)"), "SELECT COUNT (*) FROM Genres;"),
+			(_("Years (%d)"), "SELECT COUNT (*) FROM Dates;"),
+		)
+		return [DblistEntryComponent(text=text % con.execute(sql).fetchone()[0]) for text, sql in menu]
+
+	def readCategory(self, con, mode, query, queryString):  # playlists, artists, albums, genres and years
+		if mode in (PLAYLISTLIST, SEARCHPLAYLISTLIST):
+			sql = "SELECT playlist_id, playlist_title, playlist_filename FROM Playlists WHERE playlist_filename LIKE ? ORDER BY upper(playlist_title);"
+			return [DblistEntryComponent(titleID=x[0], text=x[1], title=x[1], filename=x[2]) for x in con.execute(sql, (queryString or "%",))]
+		if mode in (ARTISTLIST, SEARCHARTISTLIST):
+			name = "artistShort" if mode == ARTISTLIST and config.plugins.yampmusicplayer.dbArtistReduce.value else "artist"
+			sql = f"SELECT min(Artists.artist_id), Artists.{name}, COUNT (*) FROM Titles INNER JOIN Artists ON Titles.artist_id = Artists.artist_id WHERE Artists.{name} LIKE ? GROUP BY Artists.{name} ORDER BY upper(Artists.{name});"
+			return [DblistEntryComponent(text=f"{x[1]} ({x[2]})", artistID=x[0], artist=x[1]) for x in con.execute(sql, (queryString or "%",))]
+		if mode in (GENRELIST, SEARCHGENRELIST):
+			sql = "SELECT Genres.genre_id, Genres.genre, COUNT (*) FROM Titles INNER JOIN Genres ON Titles.genre_id = Genres.genre_id WHERE Genres.genre LIKE ? GROUP BY Titles.genre_id ORDER BY Genres.genre;"
+			return [DblistEntryComponent(text=f"{x[1]} ({x[2]})", genreID=x[0], genre=x[1]) for x in con.execute(sql, (queryString or "%",))]
+		if mode in (DATELIST, SEARCHDATELIST):
+			sql = "SELECT Dates.date_id, Dates.date, COUNT (*) FROM Titles INNER JOIN Dates ON Titles.date_id = Dates.date_id WHERE Dates.date LIKE ? GROUP BY Titles.date_id ORDER BY Dates.date;"
+			return [DblistEntryComponent(text=f"{x[1]} ({x[2]})", dateID=x[0], date=x[1]) for x in con.execute(sql, (queryString or "%",))]
+		where, value = {  # albums
+			ARTISTALBUMLIST: (self.getSqlArtist(), query),
+			GENREALBUMLIST: ("Titles.genre_id = :value", query),
+		}.get(mode, ("Albums.album LIKE :value", queryString or "%"))
+		sql = f"SELECT Albums.album_id, Albums.album, Artists.artist, min(Titles.filename), COUNT (*) FROM Titles INNER JOIN Albums ON Titles.album_id = Albums.album_id INNER JOIN Artists ON Titles.albumartist_id = Artists.artist_id WHERE {where} GROUP BY Albums.album_id ORDER BY upper(Albums.album);"
+		return [DblistEntryComponent(text=f"{x[1]} - {x[2]} ({x[4]})", albumID=x[0], album=x[1], artist=x[2], filename=x[3]) for x in con.execute(sql, {"value": value})]
+
+	def readTitles(self, mode, query=-1, queryString="", con=None):
+		conditions = {
+			ARTISTTITLELIST: self.getSqlArtist(),
+			ALBUMTITLELIST: "Titles.album_id = :value",
+			GENRETITLELIST: "Titles.genre_id = :value",
+			DATETITLELIST: "Titles.date_id = :value",
+			SEARCHTITLELIST: "Titles.title LIKE :value",
+			SEARCHFILELIST: "Titles.filename LIKE :value",
+			SEARCHARTISTTITLELIST: "Artists.artist LIKE :value",
+			SEARCHALBUMTITLELIST: "Albums.album LIKE :value",
+		}
+		titleId, group = "title_id", ""
+		if mode in (ARTISTTITLELIST, GENRETITLELIST, DATETITLELIST, SEARCHARTISTTITLELIST) and config.plugins.yampmusicplayer.titleOnlyOnceInSelection.value:
+			titleId, group = "min(title_id)", "GROUP BY upper(title)"
+		order = "tracknr, filename" if mode in (ALBUMTITLELIST, SEARCHALBUMTITLELIST) else "upper(title), upper(Albums.album)"
+		sql = f"SELECT {titleId}, title, filename, Titles.artist_id, Artists.artist, Titles.album_id, Albums.album, Titles.genre_id, Genres.genre, Titles.date, length, tracknr, sref FROM Titles INNER JOIN Artists ON Titles.artist_id = Artists.artist_id INNER JOIN Albums ON Titles.album_id = Albums.album_id INNER JOIN Genres ON Titles.genre_id = Genres.genre_id WHERE {conditions.get(mode, '1')} {group} ORDER BY {order};"
+		rows = []
+		ownCon = None
+		if con is None:
+			con, result = ConnectDatabase()
+			ownCon = con
+		if con:
+			try:
+				rows = con.execute(sql, {"value": queryString if queryString else query}).fetchall()
+			except DatabaseError as e:
+				LOG(f"YampScreen: readTitles: {e}", "err")
+		if ownCon:
+			ownCon.close()
+		return rows
+
+	def readTitleEntries(self, con, mode, query, queryString):
+		entries = []
+		for x in self.readTitles(mode, query, queryString, con):
+			text = ""
+			if mode == ALBUMTITLELIST and x[11] > 0:
+				text = f"{x[11] // 1000}-{x[11] % 1000}. " if x[11] > 999 else f"{x[11]}. "  # with the number of the CD
+			entries.append(DblistEntryComponent(text=text, titleID=x[0], title=x[1], filename=x[2], artistID=x[3], artist=x[4], albumID=x[5], album=x[6], genreID=x[7], genre=x[8], date=x[9], length=x[10], tracknr=x[11], ref=x[12]))
+		return entries
+
+	def getSqlArtist(self):
+		sql = "Titles.artist_id = :value"
+		if config.plugins.yampmusicplayer.dbArtistReduce.value:  # also "Artist feat. Somebody"
+			sql = f"({sql} OR Titles.artist_id IN (SELECT artist_id FROM Artists WHERE artistShort = (SELECT artistShort FROM Artists WHERE artist_id = :value)))"
+		return sql
 
 	def updateDbMenuList(self):
-		self.dbTitleList = []
-		self.dbArtistList = []
-		self.dbAlbumList = []
+		self.dbCache = {}
 		self.buildDbMenuList(mode=self.currDblist.mode, query=self.currDblist.query, menutitle=self.currDblist.menutitle, queryString=self.currDblist.queryString)
 
 	def pushDblistStack(self, sel):
 		self.dbStack.append(DblistStackEntry(mode=self.currDblist.mode, query=self.currDblist.query, selIndex=sel, menutitle=self.currDblist.menutitle, queryString=self.currDblist.queryString))
 
 	def popDblistStack(self):
-		entry = self.dbStack[-1]
-		del self.dbStack[-1]
-		return entry
+		return self.dbStack.pop() if self.dbStack else DblistStackEntry(menutitle=_("M u s i c  D a t a b a s e"))
 
 # Methods for reading external playlists (.m3u, .pls, .e2pls) and writing e2pls playlists
 	def addPlaylistParser(self, parser, extension):
 		self.playlistparsers[extension] = parser
 
-	def calcLenPlaylist(self):
-		if config.plugins.yampmusicplayer.showPlayListLen.value:
-			songhours, songmin, songsec = 0, 0, 0
-			try:
-				totalSec = sum(secList)
-				songsec = totalSec % 60
-				totalMin = sum(minList) + int(totalSec / 60)
-				songmin = totalMin % 60
-				songhours = totalMin // 60
-			except Exception as e:
-				LOG('YampScreen: calcLenPlaylist: EXCEPT1: %s' % (str(e)), 'err')
-			try:
-				self["playLen"].setText("%02d:%02d:%02d" % (songhours, songmin, songsec))
-			except Exception as e:
-				LOG('YampScreen: calcLenPlaylist: EXCEPT2: %s' % (str(e)), 'err')
-
 	def calcRemainPlaylist(self):
 		if config.plugins.yampmusicplayer.showPlayListLen.value:
-			try:
-				fromidx = self.playlist.getSelectionIndex()
-				self.totalSec = sum(secList[fromidx:])
-				self.totalMin = sum(minList[fromidx:])
-			except Exception as e:
-				LOG('YampScreen: calcRemainPlaylist: EXCEPT: %s' % (str(e)), 'err')
+			self.totalRemaining = sum(self.playlistLengths[self.playlist.getSelectionIndex():])
 			self.calcRemainPlaylistCyclic()
 
 	def calcRemainPlaylistCyclic(self):
-		currentSelectedPlaying = (self.playlist.getCurrentIndex() == self.playlist.getSelectionIndex()) and (self.playerState == STATE_PLAY)
-		playedSec = self.playedSec if currentSelectedPlaying else 0
-		songhours, songmin, songsec = 0, 0, 0,
-		try:
-			totalSec = self.totalSec - playedSec
-			if totalSec < 0:
-				totalSec = 0
-			songsec = totalSec % 60
-			totalMin = self.totalMin + int(totalSec / 60)
-			songmin = totalMin % 60
-			songhours = totalMin // 60
-		except Exception as e:
-			LOG('YampScreen: calcRemainPlaylistCyclic: EXCEPT1: %s' % (str(e)), 'err')
-		try:
-			self["playLenRem"].setText("%02d:%02d:%02d" % (songhours, songmin, songsec))
-		except Exception as e:
-			LOG('YampScreen: calcRemainPlaylistCyclic: EXCEPT2: %s' % (str(e)), 'err')
+		isPlayingSelected = self.playlist.getPlayingIndex() == self.playlist.getSelectionIndex() and self.playerState < STATE_STOP
+		self["playLenRem"].setText(self.getTimeText(max(0, self.totalRemaining - (self.playedSec if isPlayingSelected else 0))))
+
+	def getTimeText(self, seconds):
+		return "%02d:%02d:%02d" % (seconds // 3600, seconds // 60 % 60, seconds % 60)
 
 	def recalcLenListsComplete(self):
-		self.setPlayListLenLists()
-		self.calcLenPlaylist()
-
-	def setPlayListLenLists(self):
-		global secList, minList
 		if config.plugins.yampmusicplayer.showPlayListLen.value:
-			minList, secList = [], []
-			songmin, songsec = 0, 0
-			try:
-				ppath = ""
-				for x in range(len(self.playlist)):
-					try:
-						ppath = self.playlist.getServiceRefList()[x].getPath()
-					except Exception as e:
-						LOG('YampScreen: setPlayListLenLists: EXCEPT1: %s' % (str(e)), 'err')
-					try:
-						songmin, songsec = self.getSongLength(ppath)
-					except Exception as e:
-						LOG('YampScreen: setPlayListLenLists: EXCEPT2: %s' % (str(e)), 'err')
-					secList.append(songsec)
-					minList.append(songmin)
-			except Exception as e:
-				LOG('YampScreen: setPlayListLenLists: EXCEPT: %s' % (str(e)), 'err')
-
-	def insertEntryLenLists(self, ref, newIdx):
-		global secList, minList
-		if config.plugins.yampmusicplayer.showPlayListLen.value:
-			songmin, songsec = self.getSongLength(ref.getPath())
-			secL = []
-			minL = []
-			secL.append(songsec)
-			minL.append(songmin)
-			secList = secList[:newIdx] + secL + secList[newIdx:]
-			minList = minList[:newIdx] + minL + minList[newIdx:]
-
-	def moveEntryLenLists(self, index, move, wrap):
-		global secList, minList
-		if config.plugins.yampmusicplayer.showPlayListLen.value:
-			lenPlaylist = len(self.playlist)
-			if index + move >= lenPlaylist:  # move behind last
-				if wrap:
-					newIndex = move - lenPlaylist + index
-				else:
-					newIndex = lenPlaylist - 1
-			elif index + move < 0:
-				if wrap:
-					newIndex = lenPlaylist + index + move
-				else:
-					newIndex = 0
-			else:
-				newIndex = index + move
-			secSav = secList[index]
-			minSav = minList[index]
-			secList = secList[:index] + secList[index + 1:]  # remove original
-			secList.insert(newIndex, secSav)
-			minList = minList[:index] + minList[index + 1:]  # remove original
-			minList.insert(newIndex, minSav)
+			paths = [x.getPath() for x in self.playlist.getServiceRefList()]
+			self.readSongLengths(paths)
+			self.playlistLengths = [self.songLengths[x] for x in paths]
+			self["playLen"].setText(self.getTimeText(sum(self.playlistLengths)))
+			self.calcRemainPlaylist()
 
 	def loadLastPlaylist(self):
-		totalMin = totalSec = 0
-		self.YampParserE2pls = YampParserE2pls()
-		plist = self.YampParserE2pls.open(resolveFilename(SCOPE_CONFIG, "yamp.e2pls"))
-		global secList, minList
-		secList = []
-		minList = []
-		if plist:
-			for x in plist:
-				try:
-					if config.plugins.yampmusicplayer.showPlayListLen.value:
-						songmin, songsec = self.getSongLength(x.getPath())
-						secList.append(songsec)
-						minList.append(songmin)
-				except Exception as e:
-					LOG('YampScreen: loadLastPlaylist: EXCEPT: %s' % (str(e)), 'err')
+		entries = YampParserE2pls().open(resolveFilename(SCOPE_CONFIG, "yamp.e2pls"))
+		if entries:
+			for x in entries:
 				self.playlist.addService(x.ref)  # No layout change for playlist
-			lastPlayed = config.plugins.yampmusicplayer.lastPlaylistIndex.value
-			self.playlist.setCurrentPlaying(lastPlayed)
-			self.playlist.stopService()  # show stop icon
-			self.playerState = STATE_STOP  # inhibit screen saver
-			self.calcLenPlaylist()
-			list = self.YampParserE2pls.open(resolveFilename(SCOPE_CONFIG, "yampsl.e2pls"))
-			if list:
+			unsorted = YampParserE2pls().open(resolveFilename(SCOPE_CONFIG, "yampsl.e2pls"))
+			if unsorted and len(unsorted) == len(entries):
 				del self.playlist.shadowList[:]
-				for x in list:
+				for x in unsorted:
 					self.playlist.addShadowService(x.ref)
 			self.playlist.updateList()
+			self.playlist.setCurrentPlaying(max(0, min(config.plugins.yampmusicplayer.lastPlaylistIndex.value, len(self.playlist) - 1)))
+			self.playlist.stopService()  # show stop icon
+			self.playerState = STATE_STOP  # inhibit screen saver
+			self.recalcLenListsComplete()
 			self.playlist.isShuffeled = config.plugins.yampmusicplayer.shuffle.value
 			self.setShuffleButton()
+			self.updateNextSong()
 			self.switchToPlayList()
+		self.playlistLoaded = True
 
 	def sortPlaylist(self, mode):
 		self.playlist.sortList(mode)
 		self.setShuffleButton()
+		self.playlistChanged()
 
 	def searchPlaylist(self):
 		self.virtKeyboardActive = True
@@ -2631,69 +1936,41 @@ class YampScreenV33(Screen, InfoBarBase, InfoBarSeek, InfoBarNotifications, Help
 			self.updatePlaylistInfo()
 		self.virtKeyboardActive = False
 
-	def savePlaylist(self, mode):
-		self.par1 = mode
+	def savePlaylist(self, parsers):  # extension: parser
 		self.virtKeyboardActive = True
-		self.session.openWithCallback(self.savePlaylistCallback, VirtualKeyBoard, title=_("YAMP - Please enter filename:"), text=self.extPlaylistName)
+		self.session.openWithCallback(boundFunction(self.savePlaylistCallback, parsers), VirtualKeyBoard, title=_("YAMP - Please enter filename:"), text=self.extPlaylistName)
 
-	def savePlaylistCallback(self, name):
-		if name is not None:
-			name = name.strip()
-			if not name:
-				name = strftime("%y%m%d-%H%M%S")
-			self.extPlaylistName = name
-			# Save e2pls
-			if self.par1 == 1 or self.par1 == 3:
-				fname = name + ".e2pls"
-				pathfilename = join(config.plugins.yampmusicplayer.playlistPath.value, fname)
-				self.YampParserE2pls = YampParserE2pls()
-				self.YampParserE2pls.clear()
-				for x in self.playlist.list:
-					self.YampParserE2pls.addService(ServiceReference(x[0]))
-				try:
-					nok = self.YampParserE2pls.save(pathfilename)
-				except Exception as e:
-					nok = 5
-					LOG('YampScreen: savePlaylistCallback e2pls: nok: %d EXCEPT: %s' % (nok, str(e)), 'err')
-				if nok:
-					self.session.open(MessageBox, _('Playlist saving as %s failed') % (fname), type=MessageBox.TYPE_INFO, timeout=7)
-				else:
-					self.session.open(MessageBox, _('Playlist saved as %s') % (fname), type=MessageBox.TYPE_INFO, timeout=7)
-				self.addFileToDb(pathfilename)
-			# Save m3u
-			if self.par1 == 2 or self.par1 == 3:
-				fname = name + ".m3u"
-				pathfilename = join(config.plugins.yampmusicplayer.playlistPath.value, fname)
-				try:
-					self.YampParserM3u = YampParserM3u()
-				except Exception as e:
-					LOG('YampScreen: savePlaylistCallback m3u: self.YampParserM3u: EXCEPT: %s' % (str(e)), 'err')
-				try:
-					self.YampParserM3u.clear()
-				except Exception as e:
-					LOG('YampScreen: savePlaylistCallback m3u: clear: EXCEPT: %s' % (str(e)), 'err')
-				try:
-					for x in self.playlist.list:
-						self.YampParserM3u.addService(ServiceReference(x[0]))
-				except Exception as e:
-					LOG('YampScreen: savePlaylistCallback m3u: for x : EXCEPT: %s' % (str(e)), 'err')
-				try:
-					nok = self.YampParserM3u.save(pathfilename)
-				except Exception as e:
-					nok = 5
-					LOG('YampScreen: savePlaylistCallback m3u: nok: %d EXCEPT: %s' % (nok, str(e)), 'err')
-				if nok:
-					self.session.open(MessageBox, _('Playlist saving as %s failed') % (fname), type=MessageBox.TYPE_INFO, timeout=7)
-				else:
-					self.session.open(MessageBox, _('Playlist saved as %s') % (fname), type=MessageBox.TYPE_INFO, timeout=7)
-					self.addFileToDb(pathfilename)
-			self.filelist.refresh()
+	def savePlaylistCallback(self, parsers, name):
 		self.virtKeyboardActive = False
+		if name is None:
+			return
+		name = name.strip().replace("/", "_") or strftime("%y%m%d-%H%M%S")
+		self.extPlaylistName = name
+		messages = []
+		for extension, parserClass in parsers.items():
+			fname = name + extension
+			path = join(config.plugins.yampmusicplayer.playlistPath.value, fname)
+			parser = parserClass()
+			for x in self.playlist.list:
+				parser.addService(ServiceReference(x[0]))
+			if parser.save(path):
+				messages.append(_('Playlist saving as %s failed') % (fname))
+			else:
+				messages.append(_('Playlist saved as %s') % (fname))
+				self.addFileToDb(path)
+		self.session.open(MessageBox, "\n".join(messages), type=MessageBox.TYPE_INFO, timeout=7)
+		self.filelist.refresh()
 
 	def deletePlaylist(self):
 		playlist = self.filelist.getFilename()
-		if exists(playlist):
-			remove(playlist)
+		self.session.openWithCallback(boundFunction(self.deletePlaylistConfirmed, playlist), MessageBox, _("Do you really want to delete the file\n%s ?") % playlist, default=False)
+
+	def deletePlaylistConfirmed(self, playlist, answer):
+		if answer:
+			try:
+				remove(playlist)
+			except OSError as e:
+				self.session.open(MessageBox, _("Deleting failed!\n\n%s") % e, type=MessageBox.TYPE_ERROR, timeout=10)
 			self.filelist.refresh()
 
 # More methods for playlists and playlist entries
@@ -2703,9 +1980,18 @@ class YampScreenV33(Screen, InfoBarBase, InfoBarSeek, InfoBarNotifications, Help
 		if self.seekstate == self.SEEK_STATE_PAUSE:
 			self.playlist.pauseService()
 			self.playerState = STATE_PAUSE
+			self.setClock(self.getClock(), run=False)
 		elif self.seekstate == self.SEEK_STATE_PLAY:
 			self.playlist.playService()
 			self.playerState = STATE_PLAY
+			self.setClock(self.getClock())
+
+	def setClock(self, position, run=True):
+		self.clockPosition = position
+		self.clockStart = monotonic() if run else 0
+
+	def getClock(self):
+		return self.clockPosition + (int((monotonic() - self.clockStart) * 90000) if self.clockStart else 0)
 
 	def doEofInternal(self, playing):
 		if playing and self.playerState != STATE_STOP:
@@ -2714,99 +2000,41 @@ class YampScreenV33(Screen, InfoBarBase, InfoBarSeek, InfoBarNotifications, Help
 			self.hideScreenSaver()
 
 	def deleteEntry(self):
-		global minList, secList
-		if len(self.playlist) > 0:
-			deletedCurrentEntry = False
-			if self.currList == "playlist":
-				index = self.playlist.getSelectionIndex()
-			else:
-				index = self.playlist.getCurrentIndex()
-			if index == self.playlist.getCurrentIndex():
-				deletedCurrentEntry = True
-			self.playlist.deleteService(index)
-			self.playlist.updateList()
-			try:
-				minList = minList[:index] + minList[index + 1:]
-				secList = secList[:index] + secList[index + 1:]
-				self.calcLenPlaylist()
-			except Exception:
-				pass
-			self.updateNextSong()
-			if len(self.playlist) == 0:
-				self.switchToFileList()
-			elif deletedCurrentEntry:
-				if (self.playerState == STATE_PLAY) and (len(self.playlist) > 0):
-					self.nextEntry()  # only in play
-			self.updateLCDInfo()
-			self.updateNextSong()
+		if len(self.playlist) == 0:
+			return
+		index = self.playlist.getSelectionIndex()
+		wasPlaying = index == self.playlist.getPlayingIndex() and self.playerState == STATE_PLAY
+		self.playlist.deleteService(index)
+		self.playlistChanged()
+		if len(self.playlist) == 0:
+			self.switchToFileList()
+		if wasPlaying:
+			self.nextEntry()
+		self.updateLCDInfo()
 
 	def checkIsVideo(self, filepath):
-		try:
-			ext = splitext(filepath)[1].lower()
-			return False if ext in AUDIO_EXTENSIONS else True
-		except Exception as e:
-			LOG('YampScreen: checkIsVideo: EXCEPT: %s' % (str(e)), 'err')
-		return False
+		return splitext(filepath)[1].lower() not in AUDIO_EXTENSIONS
 
-	def insertBlankVideo(self):
-		try:
-			self.blankVideoTimer.start(config.plugins.yampmusicplayer.blankVideoDelay.value, True)
-		except Exception as e:
-			LOG('YampScreen: insertblankvideo: EXCEPT1: %s' % (str(e)), 'err')
-		try:
-			self.blankVideoInserted = self.playlist.getCurrentIndex() + 1
-		except Exception as e:
-			LOG('YampScreen: insertblankvideo: EXCEPT2: %s' % (str(e)), 'err')
-		try:
-			self.insertService(self.blankVideoInserted, self.filelistint.getServiceRef())
-		except Exception as e:
-			LOG('YampScreen: insertblankvideo: EXCEPT4: %s' % (str(e)), 'err')
-		try:
-			currRef = self.playlist.getServiceRefList()[self.blankVideoInserted]
-			self.playlist.setCurrentPlaying(self.blankVideoInserted)
-			self.session.nav.playService(currRef)
-		except Exception as e:
-			LOG('YampScreen: insertblankvideo: EXCEPT5: %s' % (str(e)), 'err')
-		try:
-			self.previousIsVideo = False
-		except Exception as e:
-			LOG('YampScreen: insertblankvideo: EXCEPT6: %s' % (str(e)), 'err')
+	def insertBlankVideo(self, index):  # index: the title played after it
+		self.blankVideoInserted = index
+		self.previousIsVideo = False
+		self.session.nav.playService(eServiceReference(4097, 0, join(yampDir, "common/blackvideo.mp4")))
+		self.blankVideoTimer.start(config.plugins.yampmusicplayer.blankVideoDelay.value, True)
 
 	def stopBlankVideo(self):
-		try:
-			lx = self.filelistint.getFileList()
-			blankRef = lx[0][0][0]
-			refList = self.playlist.getServiceRefList()
-			foundIdx = -1
-			if refList[self.blankVideoInserted] == blankRef:
-				foundIdx = self.blankVideoInserted
-			else:
-				for x in range(len(refList)):
-					if refList[x] == blankRef:
-						foundIdx = x
-						break
-			if foundIdx > -1:
-				self.playlist.deleteService(foundIdx)
-		except Exception as e:
-			LOG('YampScreen: stopBlankVideo: EXCEPT1: %s' % (str(e)), 'err')
-		try:
-			if self.previousPressed:
-				self.previousEntry()
-			else:
-				self.nextEntry()
-		except Exception as e:
-			LOG('YampScreen: stopBlankVideo: EXCEPT2: %s' % (str(e)), 'err')
+		index = self.blankVideoInserted
+		if 0 <= index < len(self.playlist):
+			self.changeEntry(index)
+		elif index >= 0:
+			self.stopEntry()
 
 	def changeEntry(self, index):
 		self.playedSec = 0
-		newIsVideo = ""
-		try:
-			newRef = self.playlist.getServiceRefList()[index]
-			newIsVideo = self.checkIsVideo(newRef.getPath())
-		except Exception as e:
-			LOG('YampScreen: changeEntry: newIsVideo: EXCEPT: %s' % (str(e)), 'err')
-		if config.plugins.yampmusicplayer.insertBlankVideo.value and not newIsVideo and self.previousIsVideo and (self.blankVideoInserted == -1) and not self.previousPressed:
-			self.insertBlankVideo()
+		if not 0 <= index < len(self.playlist):
+			return
+		newIsVideo = self.checkIsVideo(self.playlist.getServiceRefList()[index].getPath())
+		if config.plugins.yampmusicplayer.insertBlankVideo.value and not newIsVideo and self.previousIsVideo and self.blankVideoInserted == -1 and not self.previousPressed:
+			self.insertBlankVideo(index)
 		else:
 			if newIsVideo:
 				self.showHideVideoPreview(True)  # changeEntry is video
@@ -2841,50 +2069,24 @@ class YampScreenV33(Screen, InfoBarBase, InfoBarSeek, InfoBarNotifications, Help
 			self.changeEntryNormal(index)
 
 	def changeEntryNormal(self, index):
-		samePlaying = False
-		currentPlaying, nextPlaying = None, None
-		try:
-			self.blankVideoInserted = -1
-			currentPlaying = self.session.nav.getCurrentlyPlayingServiceReference()
-			nextPlaying = self.playlist.getServiceRefList()[index]
-		except Exception as e:
-			LOG('YampScreen: changeEntryNormal: currentPlaying: EXCEPT1: %s' % (str(e)), 'err')
-		try:
-			if currentPlaying is not None and nextPlaying is not None:
-				samePlaying = currentPlaying == nextPlaying
-				serviceHandler = eServiceCenter.getInstance()
-				info = serviceHandler.info(currentPlaying)
-				nameCurr = info and info.getName(currentPlaying) or "."
-				info = serviceHandler.info(nextPlaying)
-				nameNext = info and info.getName(nextPlaying) or "."
-				LOG('YampScreen: changeEntryNormal: currentPlaying: %s nextPlaying: %s' % (nameCurr, nameNext), 'all')
-			LOG('YampScreen: changeEntryNormal: samePlaying: %s' % (samePlaying), 'all')
-		except Exception as e:
-			LOG('YampScreen: changeEntryNormal: samePlaying: %s : EXCEPT: %s' % (samePlaying, str(e)), 'err')
-		self.playlist.setCurrentPlaying(index)
-		self.calcRemainPlaylist()
-		if len(self.playlist.getServiceRefList()) == 1 or samePlaying:
-			self.playlist.stopService()
-			self.playerState = STATE_STOP  # check!!!
+		self.blankVideoTimer.stop()
+		self.blankVideoInserted = -1
+		newRef = self.playlist.getServiceRefList()[index]
+		currentRef = self.session.nav.getCurrentlyPlayingServiceReference()
+		if currentRef is not None and currentRef == newRef:  # would not start again
 			self.session.nav.stopService()
-			LOG('YampScreen: changeEntryNormal: Len = 1 or samePlaying: Stop', 'all')
-			if not self.repeat and self.session.nav.getCurrentlyPlayingServiceReference() is not None:
-				LOG('YampScreen: changeEntryNormal: Len = 1: Stop complete', 'all')
-				self.stopEntry()
-				self.currentIsVideo = False
-				return
-
-		if len(self.playlist.getServiceRefList()):
-			currRef = self.playlist.getServiceRefList()[self.playlist.getCurrentIndex()]
-			self.session.nav.playService(currRef)
-			self.setSeekState(self.SEEK_STATE_PLAY)
-			self.playerState = STATE_PLAY
-			self.currentIsVideo = self.checkIsVideo(currRef.getPath())
-			if self.eofbugTimer.isActive():
-				self.eofbugTimer.stop()
-			self.playPosition = -1
-			self.playLength = -1
-			self.eofbugTimer.start(1000)
+		self.playlist.setCurrentPlaying(index)
+		self.session.nav.playService(newRef)
+		self.setSeekState(self.SEEK_STATE_PLAY)
+		self.playerState = STATE_PLAY
+		self.playlist.playService()
+		self.currentIsVideo = self.checkIsVideo(newRef.getPath())
+		self.calcRemainPlaylist()
+		self.playPosition = -1
+		self.stoppedChecks = 0
+		self.positionMoves = self.useClock = False
+		self.setClock(0)
+		self.eofbugTimer.start(1000)
 
 	def showCompleteScreen(self):
 		self["title"].show()
@@ -2909,23 +2111,6 @@ class YampScreenV33(Screen, InfoBarBase, InfoBarSeek, InfoBarNotifications, Help
 		self["key_yellow"].show()
 		self["key_blue"].show()
 
-	def hideScreenExceptTitleInfo(self):
-		self["title"].hide()
-		self["leftContentTitle"].hide()
-		self["filelist"].hide()
-		self["dblist"].hide()
-		self["rightContentTitle"].hide()
-		self["playlist"].hide()
-		self["actPlayNumber"].hide()
-		self["repeat"].hide()
-		self["shuffle"].hide()
-		self["saver"].hide()
-		self.setHelpTexts()
-		self["key_red"].hide()
-		self["key_green"].hide()
-		self["key_yellow"].hide()
-		self["key_blue"].hide()
-
 	def showYampScreenHideVideo(self):
 		if not self.specialScreenActive():
 			self.show()
@@ -2938,8 +2123,7 @@ class YampScreenV33(Screen, InfoBarBase, InfoBarSeek, InfoBarNotifications, Help
 	def hideYampScreenShowVideo(self):  # show Video
 		if self.specialScreenActive():
 			return
-		if not self.specialScreenActive():
-			self.hide()
+		self.hide()
 		self.showHideClock("Video")
 		self.isVideoFullScreen = True
 		autoStartTime = config.plugins.yampmusicplayer.showTimeVideoTitle.value
@@ -2950,62 +2134,35 @@ class YampScreenV33(Screen, InfoBarBase, InfoBarSeek, InfoBarNotifications, Help
 			self.session.openWithCallback(self.videoLyricsClosedCB, YampVideoLyricsV33, self)
 
 	def videoTitleClosedCB(self, param):
-		try:  # because sometimes "modal open are allowed only from a screen which is modal!" is created, reason unknown
-			if param == 'startupTimerTimeout' or param == 'keyAudio':
-				if self.currentIsVideo:
-					self.session.openWithCallback(self.videoLyricsClosedCB, YampVideoLyricsV33, self)
-			elif param == 'updateSongInfo':
-				pass
-			elif param == 'keyClose':
-				self.ok()
-			elif param == 'keyOk':
-				self.ok()
-			elif param == 'keyUp':
-				self.moveup()
-			elif param == 'keyDown':
-				self.movedown()
-			elif param == 'keyMoveTop':
-				self.skipToListbegin()
-			elif param == 'keyMoveEnd':
-				self.skipToListend()
-			elif param == 'keyMenu':
-				self.showYampScreenHideVideo()
-				self.showMenu()
-			elif param == 'keyInfo':
-				self.showLyrics()
-			elif param == 'keyStop':
-				pass
-		except Exception as e:
-			pass
+		if param in ('startupTimerTimeout', 'keyAudio'):
+			if self.currentIsVideo:
+				self.session.openWithCallback(self.videoLyricsClosedCB, YampVideoLyricsV33, self)
+		else:
+			self.videoScreenClosed(param)
+
+	def videoScreenClosed(self, param):
+		if param in ('keyClose', 'keyOk'):
+			self.ok()
+		elif param == 'keyUp':
+			self.moveup()
+		elif param == 'keyDown':
+			self.movedown()
+		elif param == 'keyMoveTop':
+			self.skipToListbegin()
+		elif param == 'keyMoveEnd':
+			self.skipToListend()
+		elif param == 'keyMenu':
+			self.showYampScreenHideVideo()
+			self.showMenu()
+		elif param == 'keyInfo':
+			self.showLyrics()
 
 	def videoLyricsClosedCB(self, param):
-		try:  # because sometimes "modal open are allowed only from a screen which is modal!" is created, reason unknown
-			if param == 'updateSongInfo':
-				pass
-			elif param == 'keyAudio':
-				if self.currentIsVideo:
-					self.session.openWithCallback(self.videoTitleClosedCB, YampVideoTitleV33, self, 0)
-			elif param == 'keyClose':
-				self.ok()
-			elif param == 'keyOk':
-				self.ok()
-			elif param == 'keyUp':
-				self.moveup()
-			elif param == 'keyDown':
-				self.movedown()
-			elif param == 'keyMoveTop':
-				self.skipToListbegin()
-			elif param == 'keyMoveEnd':
-				self.skipToListend()
-			elif param == 'keyMenu':
-				self.showYampScreenHideVideo()
-				self.showMenu()
-			elif param == 'keyInfo':
-				self.showLyrics()
-			elif param == 'keyStop':
-				pass
-		except Exception as e:
-			LOG('YampScreen: videoLyricsClosedCB: EXCEPT: %s' % (str(e)), 'err')
+		if param == 'keyAudio':
+			if self.currentIsVideo:
+				self.session.openWithCallback(self.videoTitleClosedCB, YampVideoTitleV33, self, 0)
+		else:
+			self.videoScreenClosed(param)
 
 	def showTVservice(self):
 		if self.myOldService is not None and (self.TvAudio or self.Tv):
@@ -3013,6 +2170,10 @@ class YampScreenV33(Screen, InfoBarBase, InfoBarSeek, InfoBarNotifications, Help
 			self.showHideVideoPreview(self.TvStart or self.Tv)  # showtvservice
 
 	def stopEntry(self):
+		self.blankVideoTimer.stop()
+		self.blankVideoInserted = -1
+		self.eofbugTimer.stop()
+		self.gapTimer.stop()
 		self.playlist.stopService()
 		self.playerState = STATE_STOP
 		self.session.nav.stopService()
@@ -3022,58 +2183,64 @@ class YampScreenV33(Screen, InfoBarBase, InfoBarSeek, InfoBarNotifications, Help
 		self.showTVservice()  # stopentry
 
 	def clearPlaylist(self):
-		global minList, secList
-		minList = []
-		secList = []
-		self["playLen"].setText('00:00:00')
-		self["playLenRem"].setText('00:00:00')
 		if len(self.playlist) > 0:
 			self.stopEntry()
 			self.playlist.clear()
 			self.setShuffleButton()
 			self.switchToFileList()
 			self.updateLCDInfo()
-			self.updateNextSong()
+			self.playlistChanged()
 
-	def checkEOF(self):
-		if self.blankVideoInserted != -1:
+	def checkEOF(self):  # called every second while a title is active
+		if self.blankVideoInserted != -1 or self.playerState != STATE_PLAY:
 			return
-		if self.playerState == STATE_PLAY:
-			dataLength, dataPosition = self.getSeekData()
-			if dataLength or dataPosition:
-				self.playLength = dataLength
-				if config.plugins.yampmusicplayer.showPlayListLen.value:
-					self.playedSec = int(dataPosition / 90000)
-					self.calcRemainPlaylistCyclic()
-				if self.playPosition == dataPosition:
-					self.nextEntry()
-				else:
-					self.playPosition = dataPosition
-					if dataLength and dataPosition and config.plugins.yampmusicplayer.gapCorrection.value:
-						if (dataLength - dataPosition) <= 945000:  # 90,000 = 1 second; check the last 10.5 seconds.
-							if not self.gapTimer.isActive():
-								self.gapTimer.start(100)
+		length, position = self.getServicePosition()
+		if length or position:
+			if position == self.playPosition:
+				self.stoppedChecks += 1
 			else:
-				# Missing position data is not EOF; start a fresh comparison when playback resumes.
-				self.playPosition = -1
-		if self.eofbugTimer.isActive():
-			self.eofbugTimer.stop()
-		self.eofbugTimer.start(1000)
+				if self.playPosition >= 0 and 0 < position - self.playPosition < 3 * 90000:  # not after a jump
+					self.positionMoves = True
+				self.stoppedChecks = 0
+				self.playPosition = position
+			if self.positionMoves:
+				self.useClock = False
+				# some decoders do not report the end; a short stop in the middle can also be a slow drive
+				ended = self.stoppedChecks >= (1 if length and length - position < 3 * 90000 else 10)
+			else:
+				self.useClock = self.useClock or self.stoppedChecks > 1
+				if self.useClock:
+					position = min(self.getClock(), length) if length else self.getClock()
+				ended = self.getClock() > length + 3 * 90000 if length else self.stoppedChecks >= 10
+			if config.plugins.yampmusicplayer.showPlayListLen.value:
+				self.playedSec = position // 90000
+				self.calcRemainPlaylistCyclic()
+			if ended:
+				self.nextEntry()
+			elif not self.stoppedChecks or self.useClock:
+				if length and config.plugins.yampmusicplayer.gapCorrection.value and length - position <= 945000 and not self.gapTimer.isActive():  # 90,000 = 1 second; check the last 10.5 seconds
+					self.gapTimer.start(100)
+		else:
+			# Missing position data is not EOF; start a fresh comparison when playback resumes.
+			self.playPosition = -1
 
 	def checkGap(self):
-		try:
-			gap = config.plugins.yampmusicplayer.gapCorrection.value
-			dataLength, dataPosition = self.getSeekData()
-			if not dataLength:
-				self.gapTimer.stop()  # checkEOF restarts gap detection once valid data is available.
-			elif (dataLength - dataPosition) <= (gap * 9000 + 4500):  # Add 4500 = 0.05 seconds / software delay.
-				if self.CheckIfNormalSongStarted():
-					self.nextEntry()
-				self.gapTimer.stop()
-		except Exception as e:
-			LOG('YampScreen: checkGap: : EXCEPT: %s' % (str(e)), 'err')
+		gap = config.plugins.yampmusicplayer.gapCorrection.value
+		length, position = self.getSeekData()
+		if not length or self.playerState != STATE_PLAY:
+			self.gapTimer.stop()  # checkEOF restarts gap detection once valid data is available.
+		elif length - position <= gap * 9000 + 4500:  # Add 4500 = 0.05 seconds / software delay.
+			self.gapTimer.stop()
+			if self.CheckIfNormalSongStarted():
+				self.nextEntry()
 
 	def getSeekData(self):
+		length, position = self.getServicePosition()
+		if self.useClock:
+			position = min(self.getClock(), length) if length else self.getClock()
+		return (length, position)
+
+	def getServicePosition(self):
 		service = self.session.nav.getCurrentService()
 		seek = service.seek() if service is not None else None
 		if seek is None:
@@ -3086,89 +2253,52 @@ class YampScreenV33(Screen, InfoBarBase, InfoBarSeek, InfoBarNotifications, Help
 
 # Yamp Screen Saver
 	def initScreenSaver(self, artist=''):
-		LOG('YampScreen: initScreenSaver: Start: artist: %s' % (artist), 'all')
-		# Blank Screensaver
-		slidePath, artworkPath = "", ""
-		if self.currentIsVideo:
-			slidePath = yampDir + "saverblank/"
-		# Standard Screensaver
-		elif config.plugins.yampmusicplayer.screenSaverMode.value == "standard":
-			slidePath = yampDir + "saver/"
-		# Custom Screensaver
-		elif config.plugins.yampmusicplayer.screenSaverMode.value == "custom":
-			slidePath = config.plugins.yampmusicplayer.screenSaverSlidePath.value
-		# Artwork Screensaver, alone or together with the own slideshow
-		elif config.plugins.yampmusicplayer.screenSaverMode.value in ("artwork", "artworkCustom"):
-			LOG('YampScreen: initScreenSaver: Artwork: artist %s' % (artist), 'all')
-			filelist = []
-			artworkPath = config.plugins.yampmusicplayer.screenSaverArtworkPath.value
-			if artist:
-				LOG('YampScreen: initScreenSaver: Artwork: artworkPath %s' % (artworkPath), 'all')
-				slidePath = self.getArtistArtDir(artworkPath, artist)
-				LOG('YampScreen: initScreenSaver: Artwork: slidePath %s' % (slidePath), 'all')
-				try:
-					filelist = self.fileListByExt(slidePath, COVER_EXTENSIONS, config.plugins.yampmusicplayer.screenSaverSubDirs.value, 500)
-					LOG('YampScreen: initScreenSaver: len filelistArtistArt: %d' % (len(filelist)), 'spe2')
-					LOG('YampScreen: initScreenSaver: filelistArtistArt: %s' % (filelist), 'spe2')
-				except Exception:
-					LOG('YampScreen: initScreenSaver: filelistArtistArt: EXCEPT: No artist-art files found for artist %s' % (artist), 'err')
-			# artist name = "" or no pictures found: try default path
-			try:
-				if len(filelist) == 0:
-					slidePath = artworkPath + 'Default/'
-			except Exception as e:
-				LOG('YampScreen: initScreenSaver: len(filelist): EXCEPT: %s' % (str(e)), 'err')
-				slidePath = artworkPath + 'Default/'
-			if config.plugins.yampmusicplayer.screenSaverMode.value == "artworkCustom" and len(filelist) == 0:
-				slidePath = config.plugins.yampmusicplayer.screenSaverSlidePath.value
-		# Blank Screensaver
-		else:
-			slidePath = yampDir + "saverblank/"
+		settings = config.plugins.yampmusicplayer
+		mode = settings.screenSaverMode.value
+		blankPath = join(yampDir, "saverblank/")
+		artworkPath = settings.screenSaverArtworkPath.value
+		slideList = []
+		blackListPath = ""
+		if self.currentIsVideo or mode not in ("standard", "custom", "artwork", "artworkCustom"):
+			slidePath = blankPath
+		elif mode == "standard":
+			slidePath = join(yampDir, "saver/")
+		elif mode == "custom":
+			slidePath = settings.screenSaverSlidePath.value
+		else:  # pictures of the artist, alone or together with the own slideshow
+			slidePath = self.getArtistArtDir(artworkPath, artist) if artist else ""
+			slideList = self.findSlides(slidePath) if slidePath else []
+			blackListPath = artworkPath
+			if not slideList:
+				slidePath = settings.screenSaverSlidePath.value if mode == "artworkCustom" else join(artworkPath, "Default/")
+				blackListPath = slidePath if mode == "artworkCustom" else artworkPath
 		if not exists(slidePath):
-			slidePath = yampDir + "saver/"  # fallback if no images
-		LOG('YampScreen: initScreenSaver: self.slidePath: %s slidePath: %s artist: %s' % (self.slidePath, slidePath, artist), 'all')
-		if (self.slidePath != slidePath):
-			try:
-				LOG('YampScreen: initScreenSaver: New slidePath: %s' % (slidePath), 'all')
-			except Exception:
-				pass
+			slidePath = join(yampDir, "saver/")  # fallback if no images
+			blackListPath = ""
+		if self.slidePath != slidePath:
+			LOG('YampScreen: initScreenSaver: New slidePath: %s artist: %s' % (slidePath, artist), 'all')
 			self.slidePath = slidePath
-			slideList = []
-			slideIndex = 0
-			# Build Filelists and Slidelists
-			if slidePath == yampDir + "saverblank/":  # blank
-				slideList.append(join(self.slidePath, "black.png"))
-			# custom or artistart screensaver
+			blackPicture = join(blankPath, "black.png")
+			if slidePath == blankPath:
+				slideList = [blackPicture]
 			else:
-				fileList = self.buildFileList(self.slidePath)  # scan folders (including subfolders), create filelist
-				for filename in fileList:
-					try:
-						if splitext(filename)[1].lower() in COVER_EXTENSIONS:
-							fullname = join(self.slidePath, filename)
-							if isfile(fullname) and stat(fullname).st_size > 500:
-								slideList.append(fullname)
-					except Exception as e:
-						LOG('YampScreen: initScreenSaver: filename: EXCEPT: %s' % (str(e)), 'err')
-				LOG('\nYampScreen: initScreenSaver: before blacklist: len(slideList): %d \nslideList: %s' % (len(slideList), slideList), 'spe2')
-				try:
-					if artworkPath and slidePath != config.plugins.yampmusicplayer.screenSaverSlidePath.value:
-						slidePath = artworkPath
-					slideList = self.checkBlackList(slideList, slidePath)
-					LOG('\nYampScreen: initScreenSaver: after blacklist: len(slideList): %d \nslideList: %s' % (len(slideList), slideList), 'spe2')
-				except Exception as e:
-					LOG('YampScreen: initScreenSaver: call blacklist: EXCEPT: %s' % (str(e)), 'err')
-			self.sortSlides(slideList)
-			if config.plugins.yampmusicplayer.screenSaverMode.value == "artworkCustom" and slidePath == artworkPath:
-				slideList = self.addOwnSlides(slideList)
-			ind = 0
-			for slide in slideList:
-				if slide == config.plugins.yampmusicplayer.lastSlide.value:
-					slideIndex = ind - 1
-					break
-				ind += 1
-			if len(slideList) == 0:
-				slideList.append(join(yampDir + "saverblank/", "black.png"))  # delete old pic on config change, if list empty
-			self["screenSaver"].setList(slideList, slideIndex, showImmediate=True)
+				slideList = self.checkBlackList(slideList or self.findSlides(slidePath), blackListPath or slidePath)
+				self.sortSlides(slideList)
+				if mode == "artworkCustom" and blackListPath == artworkPath:
+					slideList = self.addOwnSlides(slideList)
+			self["screenSaver"].setList(slideList or [blackPicture], 0, showImmediate=True)
+
+	def findSlides(self, path):
+		slides = []
+		for directory, directories, files in walk(path):
+			directories.sort()
+			for name in sorted(files):
+				filename = join(directory, name)
+				if splitext(name)[1].lower() in COVER_EXTENSIONS and isfile(filename) and stat(filename).st_size > COVER_MINSIZE:
+					slides.append(filename)
+			if not config.plugins.yampmusicplayer.screenSaverSubDirs.value:
+				break
+		return slides
 
 	def sortSlides(self, slideList):
 		sorting = config.plugins.yampmusicplayer.screenSaverSort.value
@@ -3184,8 +2314,7 @@ class YampScreenV33(Screen, InfoBarBase, InfoBarSeek, InfoBarNotifications, Help
 		source = (ownPath, config.plugins.yampmusicplayer.screenSaverSubDirs.value)
 		if self.ownSlidesSource != source:  # read the directory only once, it may be large
 			self.ownSlidesSource = source
-			ownSlides = [join(ownPath, x) for x in self.buildFileList(ownPath) if splitext(x)[1].lower() in COVER_EXTENSIONS]
-			self.ownSlides = [x for x in ownSlides if isfile(x) and stat(x).st_size > 500]
+			self.ownSlides = self.findSlides(ownPath)
 		ownSlides = self.checkBlackList([x for x in self.ownSlides if x not in artistSlides], ownPath)
 		self.sortSlides(ownSlides)
 		shownSlides = set(self["screenSaver"].getShownSlides())
@@ -3194,84 +2323,36 @@ class YampScreenV33(Screen, InfoBarBase, InfoBarSeek, InfoBarNotifications, Help
 		return [x for pair in zip_longest(artistSlides, ownSlides) for x in pair if x]
 
 	def checkBlackList(self, slidelist, basepath):
-		try:
-			blackFilePath = join(basepath, 'blacklist.txt')
-			if not access(blackFilePath, R_OK):
-				return slidelist
-			with open(blackFilePath, "r") as f:
-				lines = f.readlines()
-			for line in lines:
-				blacklist = line.strip()
-				LOG('YampScreen: checkBlackList: blacklist line: %s ' % (blacklist), 'all')
-				if blacklist in slidelist:
-					LOG('YampScreen: checkBlackList: blacklisted slide found: %s ' % (blacklist), 'all')
-					slidelist.remove(blacklist)
-		except Exception as e:
-			LOG('YampScreen: checkBlackList: EXCEPT: %s' % (str(e)), 'err')
+		blackFilePath = join(basepath, "blacklist.txt")
+		if isfile(blackFilePath):
+			try:
+				blacklist = set(readTextFile(blackFilePath).split("\n"))
+				slidelist = [x for x in slidelist if x not in blacklist]
+			except OSError as e:
+				LOG(f"YampScreen: checkBlackList: {e}", "err")
 		return slidelist
 
-	# custom or artistart screensaver: scan folders (including subfolders), create filelist
-	def buildFileList(self, path):
-		fileList = []
-		try:
-			if config.plugins.yampmusicplayer.screenSaverSubDirs.value:
-				try:
-					for dirpath, dirnames, files in walk(path):
-						try:
-							for name in files:
-								fileList.append(join(dirpath, name))
-						except Exception as e:
-							LOG('YampScreen: buildFileList: fileList: EXCEPT1: %s' % (str(e)), 'err')
-				except Exception as e:
-					LOG('YampScreen: buildFileList: fileList: EXCEPT2: %s' % (str(e)), 'err')
-				LOG('YampScreen: buildFileList: fileList: %s' % (fileList), 'all')
-			else:
-				for filename in listdir(path):
-					fileList.append(filename)
-				LOG('YampScreen: buildFileList: fileList: %s' % (fileList), 'all')
-		except Exception as e:
-			LOG('YampScreen: buildFileList: fileList complete: EXCEPT: %s' % (str(e)), 'err')
-		return fileList
-
 	def getArtistArtDir(self, artworkPath, artist):
-		LOG('YampScreen: getArtistArtDir: Start: artworkPath: %s artist: %s' % (artworkPath, artist), 'all')
-		artist = self.getArtistAlias(artworkPath, artist)
-		LOG('YampScreen: getArtistArtDir: artist after alias: %s' % (artist), 'all')
-		subDirArtist = titlecase(sub(r'[/\\.]*', '', artist).strip())  # delete / \. from artist for directory
-		LOG('YampScreen: getArtistArtDir: subDirArtist: %s' % (subDirArtist), 'all')
-		fullname = artworkPath + subDirArtist
-		for subDir in listdir(artworkPath):
-			if isdir(artworkPath + subDir) and subDirArtist.lower() == subDir.lower():
-				fullname = artworkPath + subDir
-				break
-		LOG('YampScreen: getArtistArtDir: return pdir: %s' % (fullname), 'all')
-		return fullname
+		subDirArtist = titlecase(sub(r'[/\\.]*', '', self.getArtistAlias(artworkPath, artist)).strip())  # delete / \. from artist for directory
+		fullname = join(artworkPath, subDirArtist)
+		if subDirArtist and not isdir(fullname) and isdir(artworkPath):
+			for subDir in listdir(artworkPath):
+				if subDirArtist.lower() == subDir.lower() and isdir(join(artworkPath, subDir)):
+					fullname = join(artworkPath, subDir)
+					break
+		return fullname if subDirArtist else ""
 
-	def getArtistAlias(self, artworkPath, artist):
-		try:
-			aliasfilename = join(artworkPath, 'YampArtistReplace.txt')
-		except Exception as e:
-			LOG('YampScreen: getArtistAlias: aliasfilename: EXCEPT: %s' % (str(e)), 'err')
-			return artist
-		if not exists(aliasfilename) or not isfile(aliasfilename):
-			return artist
-		LOG('YampScreen: getArtistAlias: aliasfilename: %s existing' % (aliasfilename), 'all')
-		artistalias = artist
-		try:
-			file = open(aliasfilename, "r")
-			for line in file:
-				artistreplace = line.strip().split(',')
-				try:
-					if artistreplace[0].lower() == artist.lower():
-						if len(artistreplace[1]) > 0:
-							artistalias = artistreplace[1]
-						break
-				except Exception as e:
-					LOG('YampScreen: getArtistAlias: artistreplace: EXCEPT: %s' % (str(e)), 'err')
-			file.close()
-		except Exception:
-			LOG('YampScreen: getArtistAlias: file: EXCEPT: no artistalias-file', 'all')
-		return artistalias
+	def getArtistAlias(self, artworkPath, artist):  # line in the file: "name,name of the directory"
+		filename = join(artworkPath, "YampArtistReplace.txt")
+		if isfile(filename):
+			try:
+				for line in readTextFile(filename).split("\n"):
+					name, separator, alias = line.strip().partition(",")
+					if name.lower() == artist.lower():
+						return alias.split(",")[0] or artist
+			except OSError as e:
+				LOG(f"YampScreen: getArtistAlias: {e}", "err")
+		return artist
 
 	def resetScreenSaverTimer(self):
 		self.hideScreenSaver()
@@ -3398,13 +2479,13 @@ class YampScreenV33(Screen, InfoBarBase, InfoBarSeek, InfoBarNotifications, Help
 		try:
 			if len(self.playlist) == 0:
 				return
-			path = self.playlist.getServiceRefList()[self.playlist.getCurrentIndex()].getPath()
-			self.updateMusicInformation(path, current=False)
+			path = self.getPlayingPath()
+			if path:
+				self.updateMusicInformation(path, current=False)
 		except Exception as e:
 			LOG('YampScreen: coverScrollTimerTimeout: EXCEPT: ' + str(e), 'err')
 
 	def screenSaverStartTimeout(self):
-		bgMode = config.plugins.yampmusicplayer.karaokeBg.value
 		self.showScreenSaver()
 		self.displayHideLyricsLine()
 		self.startKaraokeMaxTimer()
@@ -3471,10 +2552,9 @@ class YampScreenV33(Screen, InfoBarBase, InfoBarSeek, InfoBarNotifications, Help
 				self["pathNameSSDiaBackground"].show()
 
 	def resetSlideTimer(self):
-		msecs = config.plugins.yampmusicplayer.screenSaverNextSlide.value * 1000
-		if not self.slideShowPaused:
-			self.nextSlideTimer.stop()
-			self.nextSlideTimer.start(msecs)
+		self.nextSlideTimer.stop()
+		if self.screenSaverActive and not self.slideShowPaused:
+			self.nextSlideTimer.start(config.plugins.yampmusicplayer.screenSaverNextSlide.value * 1000)
 
 	def pausePlaySlideShow(self):
 		if self.screenSaverActive and not self.isVideoFullScreen:
@@ -3518,7 +2598,7 @@ class YampScreenV33(Screen, InfoBarBase, InfoBarSeek, InfoBarNotifications, Help
 			menu.append((_("Search path"), "searchfilelist1"))  # paths
 			menu.append((_("Search filename"), "searchfilelist2"))  # filenames
 			if self.filelist.getFilename() is not None:
-				if self.filelist.getFilename().lower().endswith(".e2pls") or self.filelist.getFilename().lower().endswith(".m3u"):
+				if self.filelist.getFilename().lower().endswith(PLAYLIST_EXTENSIONS):
 					menu.append((_("Delete playlist"), "deleteplaylist"))
 		else:  # database list
 			if self.dblist.mode == MENULIST:
@@ -3578,132 +2658,60 @@ class YampScreenV33(Screen, InfoBarBase, InfoBarSeek, InfoBarNotifications, Help
 			self.config()
 
 	def menuCallback(self, choice):
-		if choice is None:
+		if choice is None or choice[1] != "config":  # no Screensaver start in config
 			if not self.currentIsVideo or self.videoStartMode != "manual":
 				self.resetScreenSaverTimer()
-			return
-		if choice[1] == "searchfilelist1":
-			self.searchFilelist1()
-		elif choice[1] == "searchfilelist2":
-			self.searchFilelist2()
-		elif choice[1] == "unsortplaylist":
-			self.sortPlaylist(0)
-		elif choice[1] == "sortplaylistaz":
-			self.sortPlaylist(1)
-		elif choice[1] == "sortplaylistza":
-			self.sortPlaylist(2)
-		elif choice[1] == "searchplaylist":
-			self.searchPlaylist()
-		elif choice[1] == "saveplayliste2pls":
-			self.savePlaylist(1)
-		elif choice[1] == "saveplaylistm3u":
-			self.savePlaylist(2)
-		elif choice[1] == "saveplaylistboth":
-			self.savePlaylist(3)
-		elif choice[1] == "searchfilename":
-			self.getPlaylistFile()
-		elif choice[1] == "deleteplaylist":
-			self.deletePlaylist()
-		elif choice[1] == "jumptoentry":
-			self.jumpToEntry()
-		elif choice[1] == "deleteartistsongentries":
-			self.deleteArtistSongEntries()
-		elif choice[1] == "deleteartistmbidentries":
-			self.deleteArtistMbid()
-		elif choice[1] == "deleteartistmbidallentries":
-			self.deleteArtistMbidAll()
-		elif choice[1] == "deletealbumsongentries":
-			self.deleteAlbumSongEntries()
-		elif choice[1] == "deletegenresongentries":
-			self.deleteGenreSongEntries()
-		elif choice[1] == "deletedatesongentries":  # !!!!
-			self.deleteDateSongEntries()
-		elif choice[1] == "deleteplaylistentry":
-			self.deletePlaylistEntry()
-		elif choice[1] == "deletesongentry":
-			self.deleteSongEntry()
-		elif choice[1] == "showsimilarsongs":
-			self.showSimilarSongs()
-		elif choice[1] == "searchsongs":
-			self.searchSongs()
-		elif choice[1] == "searchfiles":
-			self.searchFiles()
-		elif choice[1] == "searchplaylists":
-			self.searchPlaylists()
-		elif choice[1] == "searchartists":
-			self.searchArtists()
-		elif choice[1] == "searchalbums":
-			self.searchAlbums()
-		elif choice[1] == "searchgenres":
-			self.searchGenres()
-		elif choice[1] == "searchcurrentsong":
-			self.searchCurrentSong()
-		elif choice[1] == "searchcurrentartist":
-			self.searchCurrentArtist()
-		elif choice[1] == "searchcurrentalbum":
-			self.searchCurrentAlbum()
-		elif choice[1] == "checkdatabase":
-			pass  # to be implemented
-		elif choice[1] == "compactdatabase":
-			self.compactDatabase()
-		elif choice[1] == "cleardatabase":
-			self.clearDatabaseFromMenu()
-		elif choice[1] == "config":
-			self.config()
-		if choice[1] != "config":  # no Screensaver start in config
-			if not self.currentIsVideo or self.videoStartMode != "manual":
-				self.resetScreenSaverTimer()
+		actions = {
+			"searchfilelist1": self.searchFilelist1,
+			"searchfilelist2": self.searchFilelist2,
+			"unsortplaylist": boundFunction(self.sortPlaylist, 0),
+			"sortplaylistaz": boundFunction(self.sortPlaylist, 1),
+			"sortplaylistza": boundFunction(self.sortPlaylist, 2),
+			"searchplaylist": self.searchPlaylist,
+			"saveplayliste2pls": boundFunction(self.savePlaylist, {".e2pls": YampParserE2pls}),
+			"saveplaylistm3u": boundFunction(self.savePlaylist, {".m3u": YampParserM3u}),
+			"saveplaylistboth": boundFunction(self.savePlaylist, {".e2pls": YampParserE2pls, ".m3u": YampParserM3u}),
+			"searchfilename": self.getPlaylistFile,
+			"deleteplaylist": self.deletePlaylist,
+			"jumptoentry": self.jumpToEntry,
+			"deleteartistsongentries": boundFunction(self.askDeleteTitles, "artist", "artistID", _("Do you really want to delete all titles of artist %s from database?")),
+			"deletealbumsongentries": boundFunction(self.askDeleteTitles, "album", "albumID", _("Do you really want to delete all titles of album %s from database?")),
+			"deletegenresongentries": boundFunction(self.askDeleteTitles, "genre", "genreID", _("Do you really want to delete all titles of genre %s from database?")),
+			"deletedatesongentries": boundFunction(self.askDeleteTitles, "date", "dateID", _("Do you really want to delete all titles of date %s from database?")),
+			"deleteartistmbidentries": self.deleteArtistMbid,
+			"deleteartistmbidallentries": self.deleteArtistMbidAll,
+			"deleteplaylistentry": self.deletePlaylistEntry,
+			"deletesongentry": self.deleteSongEntry,
+			"showsimilarsongs": self.showSimilarSongs,
+			"searchsongs": boundFunction(self.searchDatabase, SEARCHTITLELIST),
+			"searchfiles": boundFunction(self.searchDatabase, SEARCHFILELIST),
+			"searchplaylists": boundFunction(self.searchDatabase, SEARCHPLAYLISTLIST),
+			"searchartists": boundFunction(self.searchDatabase, SEARCHARTISTLIST),
+			"searchalbums": boundFunction(self.searchDatabase, SEARCHALBUMLIST),
+			"searchgenres": boundFunction(self.searchDatabase, SEARCHGENRELIST),
+			"searchdates": boundFunction(self.searchDatabase, SEARCHDATELIST),
+			"searchcurrentsong": boundFunction(self.showSearchResult, SEARCHTITLELIST, self.currTitle, self.currTitle),
+			"searchcurrentartist": boundFunction(self.showSearchResult, SEARCHARTISTTITLELIST, self.currArtist, self.currArtist),
+			"searchcurrentalbum": boundFunction(self.showSearchResult, SEARCHALBUMTITLELIST, self.currAlbum, self.currAlbum),
+			"compactdatabase": self.compactDatabase,
+			"cleardatabase": self.clearDatabaseFromMenu,
+			"config": self.config,
+		}
+		if choice:
+			actions[choice[1]]()
 
 	def getPlaylistFile(self):
-		songpath = ''
-		try:
-			sel = self.playlist.getSelection()
-			if sel is not None:
-				songpath = sel.getPath()
-		except Exception as e:
-			LOG('YampScreen: getPlaylistFile: get songpath: EXCEPT: %s' % (str(e)), 'err')
+		sel = self.playlist.getSelection()
+		songpath = sel.getPath() if sel else ""
 		if not songpath:
 			return
-		if not exists(songpath) or not isfile(songpath):
-			msg = _("file %s not existing or not reachable") % (songpath)
-			self.session.open(MessageBox, msg, type=MessageBox.TYPE_INFO)
+		if not isfile(songpath):
+			self.session.open(MessageBox, _("file %s not existing or not reachable") % (songpath), type=MessageBox.TYPE_INFO)
 			return
-		try:
-			if self.leftContent != "filelist":
-				try:
-					self.leftContent = "filelist"
-				except Exception as e:
-					LOG('YampScreen: getPlaylistFile: searchFile: EXCEPT2: %s' % (str(e)), 'err')
-				try:
-					self.setLeftContent("filelist")
-				except Exception as e:
-					LOG('YampScreen: getPlaylistFile: searchFile: EXCEPT3: %s' % (str(e)), 'err')
-				try:
-					self.setColorButtons()
-				except Exception as e:
-					LOG('YampScreen: getPlaylistFile: searchFile: EXCEPT4: %s' % (str(e)), 'err')
-				try:
-					self.updateLCDInfo()
-				except Exception as e:
-					LOG('YampScreen: getPlaylistFile: searchFile: EXCEPT5: %s' % (str(e)), 'err')
-		except Exception as e:
-			LOG('YampScreen: getPlaylistFile: searchFile: EXCEPT6: %s' % (str(e)), 'err')
-		try:
-			self.currFilePath = dirname(songpath)
-			self.filelist.changeDir(self.currFilePath)
-			self.filelist.searchPath(self.currFilePath)
-			self.setLeftContentTitle()
-		except Exception as e:
-			LOG('YampScreen: getPlaylistFile: searchFile: EXCEPT: %s' % (str(e)), 'err')
-		try:
-			for idx in range(len(self.filelist)):
-				self.filelist.moveToIndex(idx)
-				actFileName = self.filelist.getFilename()
-				if actFileName == songpath:
-					break
-			self.switchToFileList()
-		except Exception as e:
-			LOG('YampScreen: getPlaylistFile: idx: EXCEPT: %s' % (str(e)), 'err')
+		self.currFilePath = join(dirname(songpath), "")
+		self.filelist.changeDir(self.currFilePath, select=songpath)
+		self.setLeftContent("filelist")
+		self.switchToFileList()
 
 	def config(self):
 		self.hideScreenSaver()
@@ -3722,17 +2730,12 @@ class YampScreenV33(Screen, InfoBarBase, InfoBarSeek, InfoBarNotifications, Help
 				self.msgWriteLcdFilesFailed('YampLcdRunning.xml')
 
 	def configFinished(self, noChange, skinChanged, dbPathChanged, lcdChanged, lcdXmlChanged, lcdRunningChanged):
-		global selectedDirExcludeValue
-		self.dbArtistList = []
 		if dbPathChanged:
-			checkDatabaseHasData()
-		try:
-			self.buildDbMenuList()
-		except Exception as e:
-			LOG('YampScreen: configFinished: buildDbMenuList: EXCEPT: %s' % (str(e)), 'err')
-		selectedDirExcludeValue = int(config.plugins.yampmusicplayer.dbExcludeDir.value)
-		newLcdOff = config.plugins.yampmusicplayer.yampLcdMode.value == 'off'
-		newLcdRunning = config.plugins.yampmusicplayer.yampLcdMode.value == 'running'
+			prepareDatabase()
+			self.dbStack = []
+			self.currDblist = DblistStackEntry(menutitle=_("M u s i c  D a t a b a s e"))
+		self.updateDbMenuList()
+		self.setLeftContentTitle()
 		msg1 = ""
 		if skinChanged:
 			msg1 = _('Skin')
@@ -3741,10 +2744,10 @@ class YampScreenV33(Screen, InfoBarBase, InfoBarSeek, InfoBarNotifications, Help
 			msg1 = _('Box-Display')
 		if skinChanged or lcdChanged:
 			msg = msg1 + _(" changed, Yamp restart required to apply new selection\n\nDo you want to close Yamp now?")
-			self.session.openWithCallback(self.exitConfirmed, MessageBox, msg, timeout=15)
+			self.session.openWithCallback(self.exitConfirmed, MessageBox, msg, timeout=15, default=False)
 		if lcdXmlChanged or lcdRunningChanged:
 			msgStart = _('to activate the new configuration for the Box-Display, ')
-			msgEnd = _('\n\nwill be overwitten.\n\nDo you agree?')
+			msgEnd = _('\n\nwill be overwritten.\n\nDo you agree?')
 			f1, f2, msg = "", "", ""
 			if lcdXmlChanged:
 				f1 = getSkinFile("YampLCD.xml")
@@ -3756,7 +2759,7 @@ class YampScreenV33(Screen, InfoBarBase, InfoBarSeek, InfoBarNotifications, Help
 				msg = msgStart + _('the files\n\n%s\nand\n%s') % (f1, f2) + msgEnd
 			self.par1 = lcdXmlChanged
 			self.par2 = lcdRunningChanged
-			self.session.openWithCallback(self.writeLcdConfirmed, MessageBox, msg, timeout=10)
+			self.session.openWithCallback(self.writeLcdConfirmed, MessageBox, msg, timeout=10, default=False)
 		self.searchFanartConfig = config.plugins.yampmusicplayer.searchFanart.value
 		if self.previousCalcLenLists != config.plugins.yampmusicplayer.showPlayListLen.value:
 			if config.plugins.yampmusicplayer.showPlayListLen.value:
@@ -3785,16 +2788,18 @@ class YampScreenV33(Screen, InfoBarBase, InfoBarSeek, InfoBarNotifications, Help
 		self.memlog = config.plugins.yampmusicplayer.yampDebugMemory.value
 		self.videoStartMode = config.plugins.yampmusicplayer.videoAutoFull.value
 		fanarttvpersonal = config.plugins.yampmusicplayer.fanarttvPersonal.value.strip()
-		if len(fanarttvpersonal) == 32 and not fanarttvpersonal.strip().startswith('1234567890abcdef') and 'abcdef7890' not in fanarttvpersonal.strip():
-			if self.fanarttvPersonalApikey != fanarttvpersonal:
-				self.fanarttvPersonalApikey = fanarttvpersonal
-				LOG('YampScreen: configFinished: len: %d  fanarttvPersonalApikey: %s' % (len(self.fanarttvPersonalApikey), self.fanarttvPersonalApikey), 'all')
-				try:
+		if '1234567890abcdef' in fanarttvpersonal or 'abcdef7890' in fanarttvpersonal:  # the example of the setting
+			fanarttvpersonal = ''
+		if len(fanarttvpersonal) in (0, 32) and self.fanarttvPersonalApikey != fanarttvpersonal:
+			self.fanarttvPersonalApikey = fanarttvpersonal
+			try:
+				if fanarttvpersonal:
 					with open(FANARTTVPERSAPIFILE, "w") as f:
 						f.write(fanarttvpersonal)
-					LOG('YampScreenV33: configFinished: Personal api key written to file: *%s*' % (fanarttvpersonal), 'all')
-				except OSError:
-					LOG('YampScreenV33: configFinished: EXCEPT: Personal api key could not be written to file', 'err')
+				elif isfile(FANARTTVPERSAPIFILE):
+					remove(FANARTTVPERSAPIFILE)
+			except OSError as e:
+				LOG(f"YampScreen: configFinished: personal api key: {e}", "err")
 		self.startScreenSaverManTimer()
 		if self.screenSaverActive:
 			if config.plugins.yampmusicplayer.showInfoBarBg.value:
@@ -3825,10 +2830,6 @@ class YampScreenV33(Screen, InfoBarBase, InfoBarSeek, InfoBarNotifications, Help
 
 	def updateMusicInformation(self, path="", clear=False, current=True, isAlbum=False):
 		title, album, genre, artist, albumartist, date, length, tracknr, strBitrate = readID3Infos(path)
-		try:
-			newYear = date[:4]
-		except Exception:
-			newYear = date
 		if current:
 			self.currTitle = title
 			self.currArtist = artist
@@ -3837,41 +2838,19 @@ class YampScreenV33(Screen, InfoBarBase, InfoBarSeek, InfoBarNotifications, Help
 			self.currTracknr = tracknr
 			self.currGenre = genre
 			self.currBitRate = strBitrate
-		else:
-			if not title and not artist and not album:
-				title = self.currTitle
-				artist = self.currArtist
-				album = self.currAlbum
-				length = self.currLength
-				tracknr = self.currTracknr
-				genre = self.currGenre
-				strBitrate = self.currBitRate
-		self.currYear = newYear
-		self.currDate = date
-		newCover = False
-		newArtist = False
-		if title != self.oldTitle:
-			if isAlbum:
-				self.updateSingleMusicInformation("songtitle", "")
-			else:
-				self.updateSingleMusicInformation("songtitle", title)
-			self.updateSingleMusicInformation("year", self.currYear)
-			self.updateSingleMusicInformation("genre", genre)
-			self.updateSingleMusicInformation("bitRate", strBitrate)
-			newCover = True
-		if artist != self.oldArtist:
-			self.updateSingleMusicInformation("artist", artist)
-			newArtist = True
-		if album != self.oldAlbum:
-			self.updateSingleMusicInformation("album", album)
-			newCover = True
+			self.currYear = date[:4]
+			self.currDate = date
+		self.updateSingleMusicInformation("songtitle", "" if isAlbum else title)
+		self.updateSingleMusicInformation("artist", artist)
+		self.updateSingleMusicInformation("album", album)
+		self.updateSingleMusicInformation("year", date[:4])
+		self.updateSingleMusicInformation("genre", genre)
+		self.updateSingleMusicInformation("bitRate", strBitrate)
 		self.updatePlaylistInfo()
-		self.oldTitle = title
-		self.oldArtist = artist
-		self.oldAlbum = album
-		if self.previousIsVideo == self.currentIsVideo:
-			newArtist = True
-		self.previousIsVideo = self.currentIsVideo
+		newCover = path != self.infoPath
+		self.infoPath = path
+		if current:
+			self.previousIsVideo = self.currentIsVideo
 		if clear:
 			self["coverArt"].showDefaultCover()
 		elif newCover:
@@ -3882,15 +2861,9 @@ class YampScreenV33(Screen, InfoBarBase, InfoBarSeek, InfoBarNotifications, Help
 			self.updateLCDText(title, 1)
 			self.updateLCDText(artist, 2)
 			self.updateLCDText(album, 3)
-		LOG('YampScreen: UpdateMusicInfo: Artist: %s' % (artist), 'all')
-		if config.plugins.yampmusicplayer.screenSaverMode.value in ("artwork", "artworkCustom"):
-			if clear:
-				self.hideScreenSaver()
-			else:
-				if newArtist and not self.currentIsVideo:  # !!!Video
-					if artist != 'n/a' and current:
-						self.initScreenSaver(artist)
-						self.getArtistPics(artist)
+		if current and not clear and not self.currentIsVideo and artist != 'n/a' and config.plugins.yampmusicplayer.screenSaverMode.value in ("artwork", "artworkCustom"):
+			self.initScreenSaver(artist)
+			self.getArtistPics(artist)
 
 	def updateSingleMusicInformation(self, name, info):
 		info = info.replace('n/a', self.infoBarNaReplace)
@@ -3920,76 +2893,41 @@ class YampScreenV33(Screen, InfoBarBase, InfoBarSeek, InfoBarNotifications, Help
 		lcdMode = config.plugins.yampmusicplayer.yampLcdMode.value
 		if lcdMode == 'off' or lcdMode == 'running':
 			return
-		if 'cover' not in lcdMode:
-			self.summaries.setCover()  # delete old cover
-			self.updateLCDInfo()
-			return
-		LOG('YampScreen: createLcdCoverImage: picfile: %s' % (picFile), 'all')
-		im = Image.open(picFile)
-		color = config.plugins.yampmusicplayer.lcdCoverColor.value
-		if color == 'bw':
-			ic = im.convert("L")
-		elif color == 'bwt':
-			ic = im.convert("LA")
-		elif color == 'color':
-			ic = im.convert("RGB")
-		else:
-			ic = im.convert("RGBA")
-		size = config.plugins.yampmusicplayer.lcdCoverSize.value
-		ir = ic.resize((size, size))
-		ir.save('/tmp/coverlcd.png')
+		if 'cover' in lcdMode:
+			mode = {'bw': "L", 'bwt': "LA", 'color': "RGB"}.get(config.plugins.yampmusicplayer.lcdCoverColor.value, "RGBA")
+			size = config.plugins.yampmusicplayer.lcdCoverSize.value
+			try:
+				with Image.open(picFile) as im:
+					im.convert(mode).resize((size, size)).save('/tmp/coverlcd.png')
+			except (OSError, ValueError) as e:  # broken picture
+				LOG(f"YampScreen: createLcdCoverImage: {picFile}: {e}", "err")
 		self.summaries.setCover()
 		self.updateLCDInfo()
 
 	def saveCoverAuto(self, srcpath):
-		configSave = config.plugins.yampmusicplayer.saveCover.value
-		try:
-			if configSave == '0':
-				return
-		except Exception as e:
-			LOG('YampScreen: saveCoverAuto: srcpath, configSave: EXCEPT: return: %s' % (str(e)), 'err')
+		mode = config.plugins.yampmusicplayer.saveCover.value
+		if mode == '0' or not srcpath or not isfile(self.infoPath):
 			return
-		if not srcpath:
-			return
-		try:
-			ext = splitext(basename(srcpath))[1].strip()
-			if configSave in ['titleNoPicture', 'titleNoTitle', 'titleAlways']:
-				destpath = splitext(self.playlist.getServiceRefList()[self.playlist.getCurrentIndex()].getPath())[0] + ext
-			else:
-				destpath = join(dirname(self.playlist.getServiceRefList()[self.playlist.getCurrentIndex()].getPath()), 'albumcover' + ext)
-			LOG('YampScreen: saveCoverAuto: destpath: %s' % (destpath), 'spe')
-			# check for existing file
-			if configSave == 'titleNoPicture':
-				filelist = self.fileListByExt(dirname(destpath), COVER_EXTENSIONS)
-				LOG('YampScreen: saveCoverAuto: filelist: %s' % (filelist), 'spe')
-				if len(filelist) > 0:
-					LOG('YampScreen: saveCoverAuto: at least 1 pic existing in: %s, do not save cover' % (dirname(destpath)), 'spe')
-					return
-			if configSave == 'titleNoTitle':
-				filelist = self.fileListByExt(dirname(destpath), COVER_EXTENSIONS)
-				LOG('YampScreen: saveCoverAuto: filelist: %s' % (filelist), 'spe')
-				for filename in filelist:
-					if splitext(basename(filename))[0].lower().strip() == splitext(basename(destpath))[0].lower().strip():
-						LOG('YampScreen: saveCoverAuto: <title>.<ext> existing in: %s, do not save cover' % (dirname(destpath)), 'spe')
-						return
-			if configSave == 'albumNoAlbum':
-				filelist = self.fileListByExt(dirname(destpath), COVER_EXTENSIONS)
-				for filename in filelist:
-					if self.getAlbumCoverRank(basename(filename)) is not None:
-						LOG('YampScreen: saveCoverAuto: albumcover.<ext> existing in: %s, do not save cover' % (dirname(destpath)), 'spe')
-						return
+		ext = splitext(srcpath)[1]
+		directory = dirname(self.infoPath)
+		name = splitext(basename(self.infoPath))[0]
+		existing = [] if mode in ('titleAlways', 'albumAlways') else self.fileListByExt(directory, COVER_EXTENSIONS)
+		if mode == 'titleNoTitle':
+			existing = [x for x in existing if splitext(x)[0].lower().strip() == name.lower().strip()]
+		elif mode == 'albumNoAlbum':
+			existing = [x for x in existing if self.getAlbumCoverRank(x) is not None]
+		if not existing:
+			destination = join(directory, (name if mode.startswith('title') else 'albumcover') + ext)
 			try:
-				self.readWriteFileBinary(srcpath, destpath)
-			except Exception as e:
-				LOG('YampScreen: saveCoverAuto: writecover: EXCEPT: %s' % (str(e)), 'err')
-		except Exception as e:
-			LOG('YampScreen: saveCoverAuto: END: EXCEPT: %s' % (str(e)), 'err')
+				copyfile(srcpath, destination)
+			except OSError as e:
+				LOG(f"YampScreen: saveCoverAuto: {e}", "err")
 
 # Look for cover in ID3 tag (mp3/mp4/m4a/flac/ogg), in current directory, albumCover in current directory, search cover online, if enabled
 	def updateCover(self, artist, album, title, path=""):
 		self.coverFoundPrio = COVERS_NO
 		self.pixNumCover = COVERS_NO
-		self.requestNum = (self.requestNum + 1) % 10
+		self.requestNum += 1
 		if self.playerState == STATE_STOP and artist == album == title == path == "":
 			self.coverChanged("")
 			return
@@ -4001,15 +2939,9 @@ class YampScreenV33(Screen, InfoBarBase, InfoBarSeek, InfoBarNotifications, Help
 			]
 		LOG('YampScreen: UpdateCover prioList: %s' % (prioList), 'spe')
 		filename = self.searchCoverID3(path, prioList)
-		LOG('YampScreen: updateCover: before searchCoverDirectoryTitle: filename: %s' % (filename), 'spe')
-		filename = self.searchCoverDirectoryTitle(path, filename, title, prioList)
-		LOG('YampScreen: updateCover: before searchCoverAlbum: filename: %s' % (filename), 'spe')
-		filename = self.searchCoverAlbum(path, filename, prioList)
-		LOG('YampScreen: updateCover: before searchCoverDirectoryAny: filename: %s' % (filename), 'spe')
-		filename = self.searchCoverDirectoryAny(path, filename, prioList)
+		filename = self.searchCoverDirectory(path, filename, prioList)
 		LOG('YampScreen: updateCover: call coverChanged: filename: %s' % (filename), 'spe')
-		if filename:
-			self.coverChanged(filename)
+		self.coverChanged(filename)
 		self.searchCoverOnline(artist, album, title, prioList)
 
 	# Search cover at deezer.com
@@ -4017,7 +2949,7 @@ class YampScreenV33(Screen, InfoBarBase, InfoBarSeek, InfoBarNotifications, Help
 		if "coverGoogle" not in prioList:  # the value of the setting is still the old one
 			return
 		prio = prioList.index("coverGoogle") + 1
-		if self.coverFoundPrio < prio or self.currentIsVideo and not config.plugins.yampmusicplayer.searchGoogleCoverVideo.value:
+		if self.coverFoundPrio < prio or self.checkIsVideo(self.infoPath) and not config.plugins.yampmusicplayer.searchGoogleCoverVideo.value:
 			return
 		if artist and artist != "n/a":
 			searches = [(kind, name) for kind, name in (("album", album), ("track", title)) if name and name != "n/a"]
@@ -4057,211 +2989,71 @@ class YampScreenV33(Screen, InfoBarBase, InfoBarSeek, InfoBarNotifications, Help
 			self.coverFoundPrio = prio
 			self.coverChanged(filename)
 
-	# Mp3 /mp4 /M4a / Flac / ogg: ID3 Cover search
 	def searchCoverID3(self, path, prioList):
-		# mp3: ID3 Tag search
 		filename = ''
-		if 'coverID3' in prioList:
-			prio = prioList.index('coverID3') + 1
-		else:
-			return
-		LOG('YampScreen: searchCoverID3: prio: %d  coverFoundPrio: %d' % (prio, self.coverFoundPrio), 'spe')
-		if self.coverFoundPrio < prio:
-			return  # already found with higher priority
-		mime = None
-		isFlac = isMp4 = isM4a = isOgg = False
-		audio, e = "", ""
-		# mp3, mp4, m4a
-		if path.lower().endswith(".mp3") or path.lower().endswith(".mp4") or path.lower().endswith(".m4a"):
-			LOG('YampScreen: searchCoverID3: Mp3/Mp4/m4a', 'spe')
+		if 'coverID3' not in prioList:
+			return filename
+		pictures = []  # type 3 is the front cover
+		number = COVERS_NO
+		ext = splitext(path)[1].lower()
+		try:
+			if ext == ".mp3":
+				number = COVERS_MP3
+				pictures = [(x.type, x.data) for x in ID3(path).getall("APIC")]
+			elif ext in (".mp4", ".m4a"):
+				number = COVERS_MP4 if ext == ".mp4" else COVERS_M4A
+				pictures = [(3, bytes(x)) for x in MP4(path).get("covr", [])]
+			elif ext == ".flac":
+				number = COVERS_FLAC
+				pictures = [(x.type, x.data) for x in FLAC(path).pictures]
+			elif ext == ".ogg":
+				number = COVERS_OGG
+				pictures = [(x.type, x.data) for x in (Picture(b64decode(y)) for y in OggVorbis(path).get("metadata_block_picture", []))]
+		except Exception as e:  # no tag or a broken one
+			LOG(f"YampScreen: searchCoverID3: {path}: {e}", "spe")
+		for pictype, data in sorted(pictures, key=lambda x: x[0] != 3):
 			try:
-				audio = ID3(path)
-			except Exception:
-				LOG('YampScreen: searchCoverID3 : audio = NONE', 'spe')
-				audio = None
-			try:
-				title, album, genre, artist, albumartist, date, length, tracknr, strBitrate = readID3Infos(path)
-			except Exception as e:
-				LOG('YampScreen: searchCoverID3 : date, length, tracknr: EXCEPT: %s' % (str(e)), 'err')
-		ftype, data, e = 0, None, ""
-		if path.lower().endswith(".mp3") and audio:
-			apicframes = audio.getall("APIC")
-			if len(apicframes) > 0:
-				mime = apicframes[0].mime
-				data = apicframes[0].data  # check for type=3 (FrontCover)?
-				ftype = apicframes[0].type
-		if path.lower().endswith(".mp4") or path.lower().endswith(".m4a"):
-			if path.lower().endswith(".mp4"):
-				isMp4 = True
-			elif path.lower().endswith(".m4a"):
-				isM4a = True
-			try:
-				video = MP4(path)
-			except Exception as e:
-				LOG('YampScreen: searchCoverID3: Mp4: video = NONE: %s' % (str(e)), 'spe')
-				video = None
-			try:
-				if video and len(video["covr"]):
-					data = video["covr"][0]
-					mime = 'jpeg'
-					ftype = 0
-			except Exception:
-				pass
-		# flac
-		elif path.lower().endswith(".flac"):
-			LOG('YampScreen: searchCoverID3: Flac', 'spe')
-			isFlac = True
-			try:
-				flacInfo = FLAC(path)
-			except Exception:
-				flacInfo = None
-			if flacInfo:
-				try:
-					LOG('YampScreen: searchCoverID3 : 	flacInfo: %s' % (flacInfo), 'spe')
-				except Exception as e:
-					LOG('YampScreen: searchCoverID3 : 	flacInfo: EXCEPT: %s' % (str(e)), 'err')
-				picture_list = flacInfo.pictures
-				if len(picture_list) > 0:
-					mime = picture_list[0].mime
-					data = picture_list[0].data  # check for type=3 (FrontCover)?
-					ftype = picture_list[0].type
-		elif path.lower().endswith(".ogg"):
-			LOG('YampScreen: searchCoverID3: ogg', 'spe')
-			try:
-				file_ = OggVorbis(path)
-				for b64_data in file_.get("metadata_block_picture", []):
-					try:
-						data = b64decode(b64_data)
-					except (TypeError, ValueError):
-						continue
-					try:
-						picture = Picture(data)
-					except FLACError:
-						continue
-					if picture is not None:
-						isOgg = True
-						mime = picture.mime
-						data = picture.data  # check for type=3 (FrontCover)?
-						ftype = 3
-			except Exception:
-				print_exc()
-		# mp3, mp4, ogg and flac
-		if mime:
-			LOG('YampScreen: searchCoverID3 : 	mime: %s' % (mime), 'spe')
-			LOG('YampScreen: searchCoverID3 : 	type: %d' % (ftype), 'spe')
-			if mime.lower().endswith("png"):
-				ext = ".png"
-			elif mime.lower().endswith("jpg"):
-				ext = ".jpg"
-			elif mime.lower().endswith("jpeg"):
-				ext = ".jpeg"
-			else:
-				try:
-					ext = mime.lower().rsplit('/', 1)[1]
-				except Exception:
-					ext = ""
-				LOG('YampScreen: searchCoverID3: MP3/Flac: ignored cover file with extension %s' % (ext), 'spe')
-				ext = ""  # ignore all other files (bmp, ...)
-			if ext:
-				filename = "/tmp/.coverartid3_" + str(self.coverIndex) + ext
-				self.coverIndex = (self.coverIndex + 1) % COVER_MAXINDEX
-				LOG('YampScreen: searchCoverID3: MP3/Flac: write coverart file: %s' % (filename), 'spe')
-				if data:
-					img = Image.open(BytesIO(data))  # save coverArtFile with max fixed size or smaller
+				with Image.open(BytesIO(data)) as img:
+					img.draft("RGB", (600, 450))  # large pictures need less memory and time
 					img.thumbnail((600, 450), Image.LANCZOS)
-					# Convert to RGB for JPEG
-					if img.mode != 'RGB':
-						img = img.convert('RGB')
-					img.save(filename, format="jpeg", quality=25)
-					img.close()
-				if isMp4:
-					self.pixNumCover = COVERS_MP4
-				elif isM4a:
-					self.pixNumCover = COVERS_M4A
-				elif isFlac:
-					self.pixNumCover = COVERS_FLAC
-				elif isOgg:
-					self.pixNumCover = COVERS_OGG
-				else:
-					self.pixNumCover = COVERS_MP3
-				self.coverFoundPrio = prio
-		LOG('YampScreen: searchCoverID3: end: return filename: %s' % (filename), 'spe')
+					filename = f"/tmp/.coverartid3_{self.coverIndex}.jpg"
+					img.convert("RGB").save(filename, format="jpeg", quality=85)
+			except Exception as e:  # Pillow has many different ones for broken pictures
+				filename = ''
+				LOG(f"YampScreen: searchCoverID3: {path}: {e}", "err")
+				continue
+			self.coverIndex = (self.coverIndex + 1) % COVER_MAXINDEX
+			self.pixNumCover = number
+			self.coverFoundPrio = prioList.index('coverID3') + 1
+			break
 		return filename
 
-	# Look for <title>.<ext> in current directory (without albumcover.*)
-	def searchCoverDirectoryTitle(self, path, fullname, title, prioList):
-		if 'coverDirTitle' in prioList:
-			prio = prioList.index('coverDirTitle') + 1
-		else:
-			return fullname
-		LOG('YampScreen: searchCoverDirectoryTitle: prio: %d  coverFoundPrio: %d' % (prio, self.coverFoundPrio), 'spe')
-		if self.coverFoundPrio < prio:
-			return fullname  # already found with higher priority
-		pdir = dirname(path)
-		titleFileName = ''  # !!!check
-		try:  # !!!!
-			titleFileName = basename(splitext(self.playlist.getServiceRefList()[self.playlist.getCurrentIndex()].getPath())[0])
-		except Exception:
-			pass  # !!!!
-		LOG('YampScreen: searchCoverDirectoryTitle: dir: %s titleFileName: %s' % (pdir, titleFileName), 'spe')
-		filelist = self.fileListByExt(pdir, COVER_EXTENSIONS, False, COVER_MINSIZE)
-		LOG('YampScreen: searchCoverDirectoryTitle: len(filelist): %d' % (len(filelist)), 'spe')
-		coverNameExt = ''
-		if len(filelist) > 0:
-			for singleFile in filelist:
-				LOG('YampScreen: searchCoverDirectoryTitle: singleFile: %s titleFileName: %s' % (singleFile, titleFileName), 'spe')
-				if splitext(singleFile)[0].lower().strip() == titleFileName.lower().strip():
-					coverNameExt = singleFile
-					self.pixNumCover = COVERS_TITLE
-					self.coverFoundPrio = prio
-					LOG('YampScreen: searchCoverDirectoryTitle: cover found: %s' % (singleFile), 'spe')
-					break
-		if not coverNameExt:
-			return fullname
-		coverExt = splitext(coverNameExt)[1]
-		try:
-			coverSourcepath = join(pdir, coverNameExt)
-			fullname = "/tmp/.coverartdirtitle" + str(self.coverIndex) + coverExt
-			self.coverIndex = (self.coverIndex + 1) % COVER_MAXINDEX
-			self.readWriteFileBinary(coverSourcepath, fullname)
-		except Exception as e:
-			LOG('YampScreen: searchCoverDirectoryTitle: write coverartdirtitle: EXCEPT: %s' % (str(e)), 'err')
-		LOG('YampScreen: searchCoverDirectoryTitle: end: fullname %s' % (fullname), 'spe')
-		return fullname
-
-	# Look for any picture in current directory (without albumcover.*)
-	def searchCoverDirectoryAny(self, path, fullname, prioList):
-		if 'coverDirAny' in prioList:
-			prio = prioList.index('coverDirAny') + 1
-		else:
-			return fullname
-		LOG('YampScreen: searchCoverDirectoryAny: prio: %d  coverFoundPrio: %d' % (prio, self.coverFoundPrio), 'spe')
-		if self.coverFoundPrio < prio:
-			LOG('YampScreen: searchCoverDirectoryAny: already found: fullname %s' % (fullname), 'spe')
-			return fullname  # already found with higher priority
-		pdir = dirname(path)
-		LOG('YampScreen: searchCoverDirectoryAny: pdir: %s' % (pdir), 'spe')
-		filelist = self.fileListByExt(pdir, COVER_EXTENSIONS, False, COVER_MINSIZE)
-		LOG('YampScreen: searchCoverDirectoryAny: len(filelist): %d' % (len(filelist)), 'spe')
-		if len(filelist) > 0:
-			if "coverAlbum" in prioList:  # they have their own priority
-				filelist = [x for x in filelist if self.getAlbumCoverRank(x) is None]
-		if len(filelist) > 0:
-			self.pixNumCover = COVERS_DIRANY
-			self.coverFoundPrio = prio
-
-			coverNameExt = filelist[0]
-			LOG('YampScreen: searchCoverDirectoryAny: coverNameExt: %s' % (coverNameExt), 'spe')
-			coverExt = splitext(coverNameExt)[1]
-			try:
-				coverSourcepath = join(pdir, coverNameExt)
-				LOG('YampScreen: searchCoverDirectoryAny: coverSourcepath: %s' % (coverSourcepath), 'spe')
-				fullname = "/tmp/.coverartdirany" + str(self.coverIndex) + coverExt
+	def searchCoverDirectory(self, path, fullname, prioList):  # pictures in the directory of the title
+		files = None
+		for source, number, prefix in (("coverDirTitle", COVERS_TITLE, "dirtitle"), ("coverAlbum", COVERS_ALB, "album"), ("coverDirAny", COVERS_DIRANY, "dirany")):
+			if source not in prioList or self.coverFoundPrio < prioList.index(source) + 1:
+				continue  # not wanted or already found with higher priority
+			directory = dirname(path)
+			if files is None:
+				files = self.fileListByExt(directory, COVER_EXTENSIONS, COVER_MINSIZE)
+			if source == "coverDirTitle":
+				name = splitext(basename(path))[0].lower().strip()
+				found = [x for x in files if splitext(x)[0].lower().strip() == name]
+			elif source == "coverAlbum":
+				found = sorted((x for x in files if self.getAlbumCoverRank(x) is not None), key=self.getAlbumCoverRank)
+			else:  # the covers of the album have their own priority
+				found = [x for x in files if "coverAlbum" not in prioList or self.getAlbumCoverRank(x) is None]
+			if found:
+				filename = f"/tmp/.coverart{prefix}{self.coverIndex}{splitext(found[0])[1]}"
+				try:
+					copyfile(join(directory, found[0]), filename)
+				except OSError as e:
+					LOG(f"YampScreen: searchCoverDirectory: {e}", "err")
+					continue
 				self.coverIndex = (self.coverIndex + 1) % COVER_MAXINDEX
-				self.readWriteFileBinary(coverSourcepath, fullname)
-			except Exception as e:
-				LOG('YampScreen: searchCoverDirectoryAny: write coverartdirany: EXCEPT: %s' % (str(e)), 'err')
-			LOG('YampScreen: searchCoverDirectoryAny: end: coverArtfile: %s' % (fullname), 'spe')
+				self.pixNumCover = number
+				self.coverFoundPrio = prioList.index(source) + 1
+				fullname = filename
 		return fullname
 
 	def getAlbumCoverRank(self, filename):  # position in the list of the usual names, None: not the cover of an album
@@ -4270,83 +3062,12 @@ class YampScreenV33(Screen, InfoBarBase, InfoBarSeek, InfoBarNotifications, Help
 			name = "albumcover"
 		return ALBUMCOVERNAMES.index(name) if name in ALBUMCOVERNAMES else None
 
-	# Look for albumCover in current directory
-	def searchCoverAlbum(self, path, fullname, prioList):
-		if 'coverAlbum' in prioList:
-			prio = prioList.index('coverAlbum') + 1
-		else:
-			return fullname
-		LOG('YampScreen: searchCoverAlbum: prio: %d  coverFoundPrio: %d' % (prio, self.coverFoundPrio), 'spe')
-		if self.coverFoundPrio < prio:
-			LOG('YampScreen: searchCoverAlbum: already found: fullname %s' % (fullname), 'spe')
-			return fullname  # already found with higher priority
-		pdir = dirname(path)
-		LOG('YampScreen: searchCoverAlbum: pdir: %s' % (pdir), 'spe')
-		filelist = list(self.fileListByExt(pdir, COVER_EXTENSIONS, False, COVER_MINSIZE))
-		LOG('YampScreen: searchCoverAlbum: filelist): %s' % (filelist), 'spe')
-		filelist = sorted((x for x in filelist if self.getAlbumCoverRank(x) is not None), key=self.getAlbumCoverRank)
-		LOG('YampScreen: searchCoverAlbum: len(filelist): %d' % (len(filelist)), 'spe')
-		if len(filelist) > 0:
-			LOG('YampScreen: searchCoverAlbum: filelist[0]: %s' % (filelist[0]), 'spe')
-			self.pixNumCover = COVERS_ALB
-			self.coverFoundPrio = prio
-			coverNameExt = filelist[0]
-			coverExt = splitext(coverNameExt)[1]
-			LOG('YampScreen: searchCoverAlbum: coverNameExt: %s  coverExt: %s' % (coverNameExt, coverExt), 'spe')
-			try:
-				coverSourcepath = join(pdir, coverNameExt)
-				fullname = "/tmp/.coverartalbum" + str(self.coverIndex) + coverExt
-				self.coverIndex = (self.coverIndex + 1) % COVER_MAXINDEX
-				LOG('YampScreen: searchCoverAlbum: coverSourcepath: %s  fullname: %s' % (coverSourcepath, fullname), 'spe')
-				self.readWriteFileBinary(coverSourcepath, fullname)
-			except Exception as e:
-				LOG('YampScreen: searchCoverAlbum: write coverartalbum: EXCEPT: %s' % (str(e)), 'err')
-			LOG('YampScreen: searchCoverAlbum: end: coverArtfile: %s' % (fullname), 'spe')
-		return fullname
-
-	def fileListByExt(self, path, extensions, subDirs=False, minSize=0):
-		flist = []
-		if subDirs:
-			subFolders = []
-			for dirpath, dirnames, files in walk(path):
-				try:
-					for file in files:
-						ext = splitext(file)[1]
-						try:
-							size = stat(dirpath + '/' + file).st_size
-						except Exception as e:
-							size = 0
-							LOG('YampScreen: fileListByExt: subDirs: walk: filesize EXCEPT: %s' % (str(e)), 'err')
-						if ext.lower() in extensions and size >= minSize:
-							flist.append(file)
-				except Exception as e:
-					LOG('YampScreen: fileListByExt: subDirs: : EXCEPT: %s' % (str(e)), 'err')
-		else:
-			try:  # !!!!check
-				for file in listdir(path):
-					ext = splitext(file)[1]
-					try:
-						size = stat(path + '/' + file).st_size
-					except Exception as e:
-						size = 0
-						LOG('YampScreen: fileListByExt: walk: filesize EXCEPT: %s' % (str(e)), 'err')
-					if ext.lower() in extensions and size >= minSize:
-						flist.append(file)
-			except Exception:
-				pass  # !!!!check
-		return flist
-
-	def readWriteFileBinary(self, filePathSrc, filePathDest):
-		if exists(filePathSrc):
-			try:
-				with open(filePathSrc, 'rb') as file:
-					data = file.read()
-				with open(filePathDest, 'wb') as file:
-						file.write(data)
-			except OSError as e:
-				LOG('YampScreen: readWriteFile: EXCEPT: %s' % (str(e)), 'err')
-		else:
-			LOG('YampScreen: readWriteFile: File not found: "%s"' % filePathSrc, 'err')
+	def fileListByExt(self, path, extensions, minSize=0):
+		try:
+			with scandir(path or "/") as entries:
+				return sorted(x.name for x in entries if splitext(x.name)[1].lower() in extensions and x.is_file() and x.stat().st_size >= minSize)
+		except OSError:
+			return []
 
 	def showLyrics(self):
 		if self.infoLongActive:
@@ -4381,7 +3102,6 @@ class YampScreenV33(Screen, InfoBarBase, InfoBarSeek, InfoBarNotifications, Help
 		lcdMode = config.plugins.yampmusicplayer.yampLcdMode.value
 		if lcdMode == 'off':
 			return
-		textList = []
 		text1, text2, text3 = "", "", ""
 		if self.currList == "filelist":
 			text1 = _("filelist")
@@ -4390,10 +3110,9 @@ class YampScreenV33(Screen, InfoBarBase, InfoBarSeek, InfoBarNotifications, Help
 			text1 = _("database")
 			sel = self.dblist.getSelection()
 			if sel is not None:
-				if sel.text.strip():
-					text2 = sel.text.strip()
-				else:
-					text2 = sel.title.strip()
+				text2 = sel.text.strip()
+				if self.dblist.mode >= TITLELIST and not sel.nav:
+					text2 = sel.text + sel.title.strip()
 					text3 = sel.artist.strip()
 		else:
 			sel = self.playlist.getSelection()
@@ -4409,21 +3128,6 @@ class YampScreenV33(Screen, InfoBarBase, InfoBarSeek, InfoBarNotifications, Help
 			self.updateLCDText(text1, 1)
 			self.updateLCDText(text2, 2)
 			self.updateLCDText(text3, 3)
-
-	def updateLCDText(self, text, line):
-		lcdMode = config.plugins.yampmusicplayer.yampLcdMode.value
-		if lcdMode == 'off':
-			return
-		try:
-			if lcdMode == 'running':
-				self.LcdText = text
-			else:
-				self.summaries.setText(text, line)
-		except Exception:
-			pass
-
-	def getLcdText(self):  # for LCD Running Text
-		return (self.LcdText)
 
 # ---------------- Filelist actions
 	def searchFilelist1(self):  # Search in pathname
@@ -4451,310 +3155,86 @@ class YampScreenV33(Screen, InfoBarBase, InfoBarSeek, InfoBarNotifications, Help
 # --------------- Database actions within YampScreen
 # Only quick actions are executed in foreground
 # Slow actions are executed in background and are interruptable, ideally without changes to the database
-	def addFileToDb(self, f=''):
+	def addFileToDb(self, filename=""):
+		ref = eServiceReference(4097, 0, filename) if filename else self.filelist.getServiceRef()
 		con, result = ConnectDatabase()
+		if con and ref:
+			try:
+				dbInsert(con.cursor(), ref)
+				con.commit()
+			except DatabaseError as e:
+				LOG(f"YampScreen: addFileToDb: {e}", "err")
+			self.databaseChanged = True
 		if con:
-			con.text_factory = str
-			cursor = con.cursor()
-			if not f:
-				f = self.filelist.getFilename()
-			if f.lower().endswith(".m3u") or f.lower().endswith(".pls") or f.lower().endswith(".e2pls"):
-				try:
-					dbInsert(con, cursor, eServiceReference(4097, 0, f), table="playlists", update=True)
-				except Exception as e:
-					LOG('YampScreen: addFileToDb: playlist: dbInsert EXCEPT: %s' % (str(e)), 'err')
-			else:
-				dbInsert(con, cursor, self.filelist.getServiceRef(), table="titles", update=True)
-			con.commit()
-			cursor.close()
 			con.close()
 			self.updateDbMenuList()
-			self.databaseChanged = True
+
+	def changeDatabase(self, sql, values=(), clean=True):
+		con, result = ConnectDatabase()
+		if con:
+			index = self.dblist.getSelectionIndex()
+			try:
+				con.execute(sql, values)
+				if clean:
+					removeUnusedEntries(con)
+				con.commit()
+			except DatabaseError as e:
+				LOG(f"YampScreen: changeDatabase: {e}", "err")
+			con.close()
+			self.updateDbMenuList()
+			self.dblist.moveToIndex(max(0, min(index, len(self.dblist) - 1)))
 
 	def deletePlaylistEntry(self):
-		con, result = ConnectDatabase()
-		if con:
-			actIndex = 0
-			try:
-				actIndex = self.dblist.getSelectionIndex()
-			except Exception as e:
-				LOG('YampScreen: deletePlaylistEntry: actIndex: EXCEPT: %s' % (str(e)), 'err')
-			con.text_factory = str
-			cursor = con.cursor()
-			cursor.execute('DELETE FROM Playlists WHERE playlist_id = %d;' % self.dblist.getSelection().titleID)
-			con.commit()
-			cursor.close()
-			con.close()
-			self.updateDbMenuList()
-			try:
-				self.dblist.moveToIndex(actIndex)
-			except Exception as e:
-				LOG('YampScreen: deletePlaylistEntry: moveToIndex: EXCEPT: %s' % (str(e)), 'err')
+		sel = self.dblist.getSelection()
+		if sel and not sel.nav:
+			self.changeDatabase("DELETE FROM Playlists WHERE playlist_id = ?;", (sel.titleID,))
 
 	def deleteSongEntry(self):
-		con, result = ConnectDatabase()
-		if con:
-			actIndex = 0
-			try:
-				actIndex = self.dblist.getSelectionIndex()
-			except Exception as e:
-				LOG('YampScreen: deleteSongEntry: actIndex: EXCEPT: %s' % (str(e)), 'err')
-			con.text_factory = str
-			cursor = con.cursor()
-			cursor.execute('DELETE FROM Titles WHERE title_id = %d;' % self.dblist.getSelection().titleID)
-			con.commit()
-			cursor.close()
-			con.close()
-			self.updateDbMenuList()
-			try:
-				self.dblist.moveToIndex(actIndex)
-			except Exception as e:
-				LOG('YampScreen: deleteSongEntry: moveToIndex: EXCEPT: %s' % (str(e)), 'err')
+		sel = self.dblist.getSelection()
+		if sel and not sel.nav:
+			self.changeDatabase("DELETE FROM Titles WHERE title_id = ?;", (sel.titleID,))
 
 	def deleteArtistMbid(self):
-		con, result = ConnectDatabase()
-		if con:
-			cursor = con.cursor()
-			artistId = ""
-			artistId = self.dblist.getSelection().artistID
-			cursor.execute("UPDATE Artists SET mbid = NULL WHERE artist_id = %d" % (artistId))
-			cursor.execute("UPDATE Artists SET picsLoadedDate = ? WHERE artist_id = ?", ('2000-01-01', artistId))
-			con.commit()
-			cursor.close()
-			con.close()
-			self.updateDbMenuList()
+		sel = self.dblist.getSelection()
+		if sel and not sel.nav:
+			self.changeDatabase("UPDATE Artists SET mbid = NULL, picsLoadedDate = '2000-01-01' WHERE artist_id = ?;", (sel.artistID,), clean=False)
 
 	def deleteArtistMbidAll(self):
-		self.session.openWithCallback(self.deleteArtistMbidAllConfirmed, MessageBox, _("Do you really want to delete the musicbrainz-IDs for all artists from database?"))
+		self.session.openWithCallback(self.deleteArtistMbidAllConfirmed, MessageBox, _("Do you really want to delete the musicbrainz-IDs for all artists from database?"), default=False)
 
 	def deleteArtistMbidAllConfirmed(self, confirmed):
-		con, result = ConnectDatabase()
-		if con:
-			cursor = con.cursor()
-			cursor.execute("UPDATE Artists SET mbid = NULL")
-			cursor.execute("UPDATE Artists SET picsLoadedDate = ?", ('2000-01-01',))
-			con.commit()
-			cursor.close()
-			con.close()
-
-	def deleteArtistSongEntries(self):
-		self.session.openWithCallback(self.deleteArtistSongEntriesConfirmed, MessageBox, _("Do you really want to delete all titles of artist %s from database?") % self.dblist.getSelection().artist)
-
-	def deleteArtistSongEntriesConfirmed(self, confirmed):
 		if confirmed:
-			con, result = ConnectDatabase()
-			if con:
-				actIndex = 0
-				try:
-					actIndex = self.dblist.getSelectionIndex()
-				except Exception as e:
-					LOG('YampScreen: deleteArtistSongEntriesConfirmed: actIndex: EXCEPT: %s' % (str(e)), 'err')
-				con.text_factory = str
-				cursor = con.cursor()
-				cursor.execute('DELETE FROM Titles WHERE artist_id = %d;' % self.dblist.getSelection().artistID)
-				cursor.execute('DELETE FROM Artists WHERE artist_id = %d;' % self.dblist.getSelection().artistID)
-				con.commit()
-				cursor.close()
-				con.close()
-				self.updateDbMenuList()
-				try:
-					self.dblist.moveToIndex(actIndex)
-				except Exception as e:
-					LOG('YampScreen: deleteArtistSongEntriesConfirmed: moveToIndex: EXCEPT: %s' % (str(e)), 'err')
+			self.changeDatabase("UPDATE Artists SET mbid = NULL, picsLoadedDate = '2000-01-01';", clean=False)
 
-	def deleteAlbumSongEntries(self):
-		self.session.openWithCallback(self.deleteAlbumSongEntriesConfirmed, MessageBox, _("Do you really want to delete all titles of album %s from database?") % self.dblist.getSelection().album)
+	def askDeleteTitles(self, name, idName, question):  # all titles of an artist, album, genre or year
+		sel = self.dblist.getSelection()
+		if sel and not sel.nav:
+			self.session.openWithCallback(boundFunction(self.deleteTitlesConfirmed, idName, getattr(sel, idName)), MessageBox, question % getattr(sel, name), default=False)
 
-	def deleteAlbumSongEntriesConfirmed(self, confirmed):
+	def deleteTitlesConfirmed(self, idName, value, confirmed):
 		if confirmed:
-			con, result = ConnectDatabase()
-			if con:
-				actIndex = 0
-				try:
-					actIndex = self.dblist.getSelectionIndex()
-				except Exception as e:
-					LOG('YampScreen: deleteAlbumSongEntriesConfirmed: actIndex: EXCEPT: %s' % (str(e)), 'err')
-				con.text_factory = str
-				cursor = con.cursor()
-				cursor.execute('DELETE FROM Titles WHERE album_id = %d;' % self.dblist.getSelection().albumID)
-				cursor.execute('DELETE FROM Albums WHERE album_id = %d;' % self.dblist.getSelection().albumID)
-				con.commit()
-				cursor.close()
-				con.close()
-				self.updateDbMenuList()
-				try:
-					self.dblist.moveToIndex(actIndex)
-				except Exception as e:
-					LOG('YampScreen: deleteAlbumSongEntriesConfirmed: moveToIndex: EXCEPT: %s' % (str(e)), 'err')
-
-	def deleteGenreSongEntries(self):
-		self.session.openWithCallback(self.deleteGenreSongEntriesConfirmed, MessageBox, _("Do you really want to delete all titles of genre %s from database?") % self.dblist.getSelection().genre)
-
-	def deleteGenreSongEntriesConfirmed(self, confirmed):
-		if confirmed:
-			con, result = ConnectDatabase()
-			if con:
-				actIndex = 0
-				try:
-					actIndex = self.dblist.getSelectionIndex()
-				except Exception as e:
-					LOG('YampScreen: deleteGenreSongEntriesConfirmed: actIndex: EXCEPT: %s' % (str(e)), 'err')
-				con.text_factory = str
-				cursor = con.cursor()
-				cursor.execute('DELETE FROM Titles WHERE genre_id = %d;' % self.dblist.getSelection().genreID)
-				cursor.execute('DELETE FROM Genres WHERE genre_id = %d;' % self.dblist.getSelection().genreID)
-				con.commit()
-				cursor.close()
-				con.close()
-				self.updateDbMenuList()
-				try:
-					self.dblist.moveToIndex(actIndex)
-				except Exception as e:
-					LOG('YampScreen: deleteGenreSongEntriesConfirmed: moveToIndex: EXCEPT: %s' % (str(e)), 'err')
-
-	def deleteDateSongEntries(self):
-		self.session.openWithCallback(self.deleteDateSongEntriesConfirmed, MessageBox, _("Do you really want to delete all titles of date %s from database?") % self.dblist.getSelection().date)
-
-	def deleteDateSongEntriesConfirmed(self, confirmed):
-		if confirmed:
-			con, result = ConnectDatabase()
-			if con:
-				actIndex = 0
-				try:
-					actIndex = self.dblist.getSelectionIndex()
-				except Exception as e:
-					LOG('YampScreen: deleteDateSongEntriesConfirmed: actIndex: EXCEPT: %s' % (str(e)), 'err')
-				con.text_factory = str
-				cursor = con.cursor()
-				cursor.execute('DELETE FROM Titles WHERE date_id = %d;' % self.dblist.getSelection().dateID)
-				cursor.execute('DELETE FROM Dates WHERE date_id = %d;' % self.dblist.getSelection().dateID)
-				con.commit()
-				cursor.close()
-				con.close()
-				self.updateDbMenuList()
-				try:
-					self.dblist.moveToIndex(actIndex)
-				except Exception as e:
-					LOG('YampScreen: deleteDateSongEntriesConfirmed: moveToIndex: EXCEPT: %s' % (str(e)), 'err')
+			conditions = {"artistID": self.getSqlArtist(), "albumID": "album_id = :value", "genreID": "genre_id = :value", "dateID": "date_id = :value"}
+			self.changeDatabase(f"DELETE FROM Titles WHERE {conditions[idName]};", {"value": value})
 
 	def showSimilarSongs(self):
-		numChoice = self.dblist.getSelectionIndex()
-		self.pushDblistStack(numChoice)
-		choice = self.dblist.getSelection()
-		qs = "%" + choice.title + "%"
-		self.buildDbMenuList(mode=SEARCHTITLELIST, queryString=qs, menutitle=_('Search') + ':  ' + choice.title)
-		self.setLeftContentTitle()
-		self.setColorButtons()
+		sel = self.dblist.getSelection()
+		if sel and not sel.nav:
+			self.showSearchResult(SEARCHTITLELIST, sel.title, _("Search: %s") % sel.title)
 
-	def searchSongs(self):
+	def searchDatabase(self, mode):
 		self.virtKeyboardActive = True
-		self.session.openWithCallback(self.searchSongsCallback, VirtualKeyBoard, title=_("YAMP - Please enter query:"), text=self.lastDbSearch)
+		self.session.openWithCallback(boundFunction(self.searchDatabaseCallback, mode), VirtualKeyBoard, title=_("YAMP - Please enter query:"), text=self.lastDbSearch if mode == SEARCHTITLELIST else "")
 
-	def searchSongsCallback(self, choice):
-		if choice is not None:
-			self.lastDbSearch = choice
-			numChoice = self.dblist.getSelectionIndex()
-			self.pushDblistStack(numChoice)
-			qs = "%" + choice + "%"
-			self.buildDbMenuList(mode=SEARCHTITLELIST, queryString=qs, menutitle=_("Search: %s") % choice)
-			self.setLeftContentTitle()
-			self.setColorButtons()
+	def searchDatabaseCallback(self, mode, choice):
 		self.virtKeyboardActive = False
+		if choice:
+			if mode == SEARCHTITLELIST:
+				self.lastDbSearch = choice
+			self.showSearchResult(mode, choice, _("Search: %s") % choice)
 
-	def searchFiles(self):
-		self.virtKeyboardActive = True
-		self.session.openWithCallback(self.searchFilesCallback, VirtualKeyBoard, title=_("YAMP - Please enter query:"), text="")
-
-	def searchFilesCallback(self, choice):
-		if choice is not None:
-			numChoice = self.dblist.getSelectionIndex()
-			self.pushDblistStack(numChoice)
-			qs = "%" + choice + "%"
-			self.buildDbMenuList(mode=SEARCHFILELIST, queryString=qs, menutitle=_("Search: %s") % choice)
-			self.setLeftContentTitle()
-			self.setColorButtons()
-		self.virtKeyboardActive = False
-
-	def searchPlaylists(self):
-		self.virtKeyboardActive = True
-		self.session.openWithCallback(self.searchPlaylistsCallback, VirtualKeyBoard, title=_("YAMP - Please enter query:"), text="")
-
-	def searchPlaylistsCallback(self, choice):
-		if choice is not None:
-			numChoice = self.dblist.getSelectionIndex()
-			self.pushDblistStack(numChoice)
-			qs = "%" + choice + "%"
-			self.buildDbMenuList(mode=SEARCHPLAYLISTLIST, queryString=qs, menutitle=_("Search: %s") % choice)
-			self.setLeftContentTitle()
-			self.setColorButtons()
-		self.virtKeyboardActive = False
-
-	def searchArtists(self):
-		self.virtKeyboardActive = True
-		self.session.openWithCallback(self.searchArtistsCallback, VirtualKeyBoard, title=_("YAMP - Please enter query:"), text="")
-
-	def searchArtistsCallback(self, choice):
-		if choice is not None:
-			numChoice = self.dblist.getSelectionIndex()
-			self.pushDblistStack(numChoice)
-			qs = "%" + choice + "%"
-			self.buildDbMenuList(mode=SEARCHARTISTLIST, queryString=qs, menutitle=_("Search: %s") % choice)
-			self.setLeftContentTitle()
-			self.setColorButtons()
-		self.virtKeyboardActive = False
-
-	def searchAlbums(self):
-		self.virtKeyboardActive = True
-		self.session.openWithCallback(self.searchAlbumsCallback, VirtualKeyBoard, title=_("YAMP album search - Please enter query:"), text="")
-
-	def searchAlbumsCallback(self, choice):
-		if choice is not None and choice:
-			numChoice = self.dblist.getSelectionIndex()
-			self.pushDblistStack(numChoice)
-			qs = "%" + choice + "%"
-			self.buildDbMenuList(mode=SEARCHALBUMLIST, queryString=qs, menutitle=_("album search: %s") % choice)
-			self.setLeftContentTitle()
-			self.setColorButtons()
-		self.virtKeyboardActive = False
-
-	def searchGenres(self):
-		self.virtKeyboardActive = True
-		self.session.openWithCallback(self.searchGenresCallback, VirtualKeyBoard, title=_("YAMP - Please enter query:"), text="")
-
-	def searchGenresCallback(self, choice):
-		if choice is not None:
-			numChoice = self.dblist.getSelectionIndex()
-			self.pushDblistStack(numChoice)
-			qs = "%" + choice + "%"
-			self.buildDbMenuList(mode=SEARCHGENRELIST, queryString=qs, menutitle=_("Search: %s") % choice)
-			self.setLeftContentTitle()
-			self.setColorButtons()
-		self.virtKeyboardActive = False
-
-	def searchCurrentSong(self):
-		numChoice = self.dblist.getSelectionIndex()
-		self.pushDblistStack(numChoice)
-		choice = self.currTitle
-		qs = "%" + choice + "%"
-		self.buildDbMenuList(mode=SEARCHTITLELIST, queryString=qs, menutitle=choice)
-		self.setLeftContentTitle()
-		self.setColorButtons()
-
-	def searchCurrentArtist(self):
-		numChoice = self.dblist.getSelectionIndex()
-		self.pushDblistStack(numChoice)
-		choice = self.currArtist
-		qs = "%" + choice + "%"
-		self.buildDbMenuList(mode=SEARCHARTISTTITLELIST, queryString=qs, menutitle=choice)
-		self.setLeftContentTitle()
-		self.setColorButtons()
-
-	def searchCurrentAlbum(self):
-		numChoice = self.dblist.getSelectionIndex()
-		self.pushDblistStack(numChoice)
-		choice = self.currAlbum
-		qs = "%" + choice + "%"
-		self.buildDbMenuList(mode=SEARCHALBUMTITLELIST, queryString=qs, menutitle=choice)
+	def showSearchResult(self, mode, text, menutitle):
+		self.pushDblistStack(self.dblist.getSelectionIndex())
+		self.buildDbMenuList(mode=mode, queryString=f"%{text}%", menutitle=menutitle)
 		self.setLeftContentTitle()
 		self.setColorButtons()
 
@@ -4763,19 +3243,12 @@ class YampScreenV33(Screen, InfoBarBase, InfoBarSeek, InfoBarNotifications, Help
 		self.session.openWithCallback(self.jumpToEntryCallback, VirtualKeyBoard, title=_("YAMP - Jump to letter(s):"), text="")
 
 	def jumpToEntryCallback(self, choice):
-		if choice is not None:
-			upperChoice = choice.upper()
-			length = len(self.dblist)
-			if length > 1:
-				self.dblist.moveToIndex(1)
-				if self.dblist.mode < TITLELIST:
-					while self.dblist.getSelection().text.upper() < upperChoice and self.dblist.getSelectionIndex() < length - 1:
-						self.dblist.down()
-				else:
-					while self.dblist.getSelection().title.upper() < upperChoice and self.dblist.getSelectionIndex() < length - 1:
-						self.dblist.down()
-				self.dblist.updateList()
 		self.virtKeyboardActive = False
+		if choice is not None and len(self.dblist) > 1:
+			choice = choice.upper()
+			entries = [x[0] for x in self.dblist.getDatabaseList()[1:]]  # without "[back]"
+			names = [(x.title if self.dblist.mode >= TITLELIST else x.text).upper() for x in entries]
+			self.dblist.moveToIndex(next((i for i, x in enumerate(names, 1) if x >= choice), len(names)))
 
 	def compactDatabase(self):
 		msg = _("Do you really want to compact the database?\nThis may take a while...")
@@ -4786,25 +3259,21 @@ class YampScreenV33(Screen, InfoBarBase, InfoBarSeek, InfoBarNotifications, Help
 			con, result = ConnectDatabase()
 			if con:
 				try:
-					con.execute('VACUUM')
-				except Exception as e:
-					LOG('YampScreen: compactDatabaseConfirmed: compact (VACUUM): EXCEPT: %s' % (str(e)), 'err')
-				try:
-					con.close()
-					self.updateDbMenuList()
-				except Exception as e:
-					LOG('YampScreen: compactDatabaseConfirmed: close Database: EXCEPT: %s' % (str(e)), 'err')
+					removeUnusedEntries(con)
+					con.commit()
+					con.execute("VACUUM")
+				except DatabaseError as e:
+					LOG(f"YampScreen: compactDatabaseConfirmed: {e}", "err")
+				con.close()
+				self.updateDbMenuList()
 
 	def clearDatabaseFromMenu(self):
-		self.session.openWithCallback(self.clearDatabaseConfirmed, MessageBox, _("Do you really want to clear the whole database?"))
+		self.session.openWithCallback(self.clearDatabaseConfirmed, MessageBox, _("Do you really want to clear the whole database?"), default=False)
 
 	def clearDatabaseConfirmed(self, confirmed):
 		if confirmed:
 			clearDatabase()
-			try:
-				self.updateDbMenuList()
-			except Exception as e:
-				LOG('YampScreen: clearDatabaseConfirmed: close Database: EXCEPT: %s' % (str(e)), 'err')
+			self.updateDbMenuList()
 
 # -------------- Artist Art functions
 	def getArtistPics(self, artist):
@@ -4820,7 +3289,7 @@ class YampScreenV33(Screen, InfoBarBase, InfoBarSeek, InfoBarNotifications, Help
 			artist = titlecase(artist)
 		if self.artistFanartDl:
 			return  # last download not yet finished
-		if self.fanartDisplayTimer.isActive:
+		if self.fanartDisplayTimer.isActive():
 			self.fanartDisplayTimer.stop()
 		self.artistFanartDl = artist
 		self.getArtistMbid()  # Muscibrainz Artist id from database or online
@@ -4833,6 +3302,7 @@ class YampScreenV33(Screen, InfoBarBase, InfoBarSeek, InfoBarNotifications, Help
 		LOG('YampScreen: getArtistPicsCB: artist: %s artistid: %d mbid: %s ' % (self.artistFanartDl, artistId, mbid), 'all')
 		self.newArtistBg = False
 		if self.searchFanartConfig == 'off':
+			self.artistFanartDl = ''
 			return
 		try:
 			if mbid:
@@ -4847,14 +3317,15 @@ class YampScreenV33(Screen, InfoBarBase, InfoBarSeek, InfoBarNotifications, Help
 					configDays = int(self.searchFanartConfig)  # take period from config
 				today = datetime.now().date()
 				picsLoadedDate = datetime.strptime(picsLoadedDate, '%Y-%m-%d').date()
-				diff = today - picsLoadedDate
-				days = diff.days
 				if (today - picsLoadedDate).days < configDays:
 					LOG('YampScreen: getArtistPicsCB: artist: %s: pics already loaded, finish' % (self.artistFanartDl), 'all')
 					self.artistFanartDl = ''
 					return
 				artworkPath = config.plugins.yampmusicplayer.screenSaverArtworkPath.value
 				self.pathArtistPic = self.getArtistArtDir(artworkPath, self.artistFanartDl)
+				if not self.pathArtistPic:  # name without usable characters
+					self.artistFanartDl = ''
+					return
 				LOG('YampScreen: getArtistPicsCB: pathArtistPic: %s' % (self.pathArtistPic), 'all')
 				try:
 					if not exists(self.pathArtistPic):
@@ -4883,10 +3354,7 @@ class YampScreenV33(Screen, InfoBarBase, InfoBarSeek, InfoBarNotifications, Help
 			if not text:
 				lenList = len(self.artistBgPicsList)
 				if lenList > 0:
-					txt = _("Artist-Art-Pictures\ndownloading: ")
-					if not self.hdSkin:
-						txt = txt + '\n'
-					txt = txt + str(self.fanartNumberDl - lenList + 1) + ' / ' + str(self.fanartNumberDl)
+					txt = _("Artist-Art-Pictures\ndownloading: ") + str(self.fanartNumberDl - lenList + 1) + ' / ' + str(self.fanartNumberDl)
 				else:
 					txt = ''
 			else:
@@ -4908,52 +3376,26 @@ class YampScreenV33(Screen, InfoBarBase, InfoBarSeek, InfoBarNotifications, Help
 # get artist mbid form database or musicbrainz online
 	def getArtistMbid(self):
 		con, result = ConnectDatabase()
-		mbid = None
+		row = None
 		if con:
-			LOG('YampScreen: getArtistMbid: search artist: %s' % (self.artistFanartDl), 'all')
-			con.row_factory = Row
-			cursor = con.cursor()
-			cursor.execute("SELECT * FROM Artists WHERE artist=?;", (self.artistFanartDl,))
-			rows = cursor.fetchone()
 			try:
-				artistId = rows['artist_id']
-			except Exception:
-				LOG('YampScreen: getArtistMbid: No Artist-ID in DB: EXCEPT', 'all')
+				row = con.execute("SELECT artist_id, mbid, picsLoadedDate FROM Artists WHERE artist = ?;", (self.artistFanartDl,)).fetchone()
+			except DatabaseError as e:
+				LOG(f"YampScreen: getArtistMbid: {e}", "err")
+			con.close()
+		if row is None:
+			if con:
 				msg = _("Artist %s not in database,\nonline search for artist-art at fanart.tv not possible") % (self.artistFanartDl)
 				self.session.open(MessageBox, msg, type=MessageBox.TYPE_INFO, timeout=8)
-				self.artistFanartDl = ''
-				cursor.close()
-				con.close()
-				return
-			artistname = rows['artist']
-			mbid = rows['mbid']
-			picsLoadedDate = rows['picsLoadedDate']
-			LOG('YampScreen: getArtistMbid: found artist in DB: artistname: %s mbid: %s picsLoadedDate: %s artistId: %d' % (artistname, mbid, picsLoadedDate, artistId), 'all')
-			cursor.close()
-			con.close()
-			try:
-				if mbid is not None:
-					LOG('YampScreen: getArtistMbid: mbid: %s artistId: %d' % (mbid, artistId), 'all')
-					self.getArtistPicsCB(artistId, mbid, picsLoadedDate)
-				else:
-					LOG('YampScreen: getArtistMbid: mbid: None, try to get it online', 'all')
-					try:
-						self.getMbidOnline(artistId)
-					except Exception as e:
-						self.artistFanartDl = ''
-						LOG('YampScreen: getArtistMbid: getMbidOnline: EXCEPT: %s' % (str(e)), 'err')
-			except Exception as e:
-				self.artistFanartDl = ''
-				LOG('YampScreen: getArtistMbid: End: EXCEPT: %s' % (str(e)), 'err')
+			self.artistFanartDl = ''
+		elif row[1] is None:
+			self.getMbidOnline(row[0])
+		else:
+			self.getArtistPicsCB(*row)
 
 	def getMbidOnline(self, artistId):
-		mbid = None
-		artistlist = []
 		try:
-			txt = _('trying to get ')
-			if not self.hdSkin:
-				txt = txt + '\n'
-			txt = txt + 'MbID\nMusicbrainz-ID...'
+			txt = _('trying to get\nMusicbrainz-ID...')
 			self.showFanartNumberDl(txt)
 			searchArtist = self.artistFanartDl.replace('!', r'\!')
 			searchArtist = searchArtist.replace('/', r'\/').strip()
@@ -4982,68 +3424,16 @@ class YampScreenV33(Screen, InfoBarBase, InfoBarSeek, InfoBarNotifications, Help
 			self.showArtistSelection(artistlist, artistId)  # maybe several artists found
 
 	def mbidParse(self, xmlstring):
-		minscore = config.plugins.yampmusicplayer.searchMbidMinScore.value
-		if self.currentIsVideo:
-			minscore = 90
-		LOG('YampScreen: mbidParse: Start: minscore: %d xmlstring: %s' % (minscore, xmlstring), 'all')
+		minscore = 90 if self.currentIsVideo else config.plugins.yampmusicplayer.searchMbidMinScore.value
 		artistlist = []
 		try:
-			xmlstring = xmlstring.replace('#', '')
-			xmlstring = sub(' xmlns:ext=(")+.+ext-2.0', "", xmlstring)
-			xmlstring = sub(' xmlns=.+mmd-2.0', "", xmlstring)
-			xmlstring = xmlstring.replace("ns2:score", "score")
-			xmlstring = xmlstring.replace('\"\"\"', '\"')
-			xmlstring = xmlstring.replace('\"\"', '\"')
-		except Exception as e:
-			LOG('YampScreen: mbidParse: xmlstring = sub: EXCEPT: %s' % (str(e)), 'err')
-		root = [{}]
-		try:
-			root = xmlET.fromstring(xmlstring)
-		except Exception as e:
-			self.artistFanartDl = ''
-			LOG('YampScreen: mbidParse: xmlET.fromstring: EXCEPT: %s' % (str(e)), 'err')
-		artistListXml = root[0]
-		try:
-			for artists in artistListXml:
-				score = artists.get('score')
-				if score is None or int(score) == 0:
-					score = minscore
-				if int(score) >= minscore:
-					elArea = ""
-					name, atype, gender, country, disambiguation, area, artistid = "", "", "", "", "", "", ""
-					try:
-						artistid = artists.get('id', '')
-						atype = artists.get('type', '')
-						name = ''
-						country = ''
-						disambiguation = ''
-						gender = ''
-						area = ''
-						nametag = artists.find('name')
-						if nametag is not None:
-							name = nametag.text
-						countrytag = artists.find('country')
-						if countrytag is not None:
-							country = countrytag.text
-						disambiguationtag = artists.find('disambiguation')
-						if disambiguationtag is not None:
-							disambiguation = disambiguationtag.text
-						gendertag = artists.find('gender')
-						if gendertag is not None:
-							gender = gendertag.text
-						elArea = artists.find('area')
-					except Exception as e:
-						LOG('YampScreen: mbidParse: parser1: EXCEPT: %s' % (str(e)), 'err')
-					if elArea is not None:
-						areaNametag = elArea.find('name')
-						if areaNametag:
-							area = areaNametag
-					try:
-						artistlist.append([name, atype, gender, country, disambiguation, area, artistid])
-					except Exception as e:
-						LOG('YampScreen: mbidParse: artistlist.append: EXCEPT: %s' % (str(e)), 'err')
-		except Exception as e:
-			LOG('YampScreen: mbidParse: for artists...: EXCEPT: %s' % (str(e)), 'err')
+			for artist in xmlET.fromstring(xmlstring).iterfind(".//{*}artist"):
+				score = next((int(value) for name, value in artist.items() if name.endswith("score")), 0)
+				if score == 0 or score >= minscore:
+					texts = [artist.findtext(f"{{*}}{x}", "") for x in ("name", "gender", "country", "disambiguation", "area/{*}name")]
+					artistlist.append([texts[0], artist.get("type", ""), *texts[1:], artist.get("id", "")])
+		except (xmlET.ParseError, ValueError) as e:
+			LOG(f"YampScreen: mbidParse: {e}", "err")
 		return artistlist
 
 	def getMbidFailed(self, result):
@@ -5051,77 +3441,45 @@ class YampScreenV33(Screen, InfoBarBase, InfoBarSeek, InfoBarNotifications, Help
 		self.showFanartNumberDl(text=_('MbID\n download failed'), failed=True)
 
 	def writeMbidToDb(self, mbid, artistId):
-		LOG('YampScreen: writeMbidToDb: Start: artistId: %d mbid: %s' % (artistId, mbid or ''), 'all')
-		if not mbid:
+		if mbid:
 			con, result = ConnectDatabase()
 			if con:
-				cursor = con.cursor()
-				mbid = str(mbid)
-				cursor.execute("UPDATE Artists SET mbid=? WHERE artist_id=?", (mbid, artistId))
-				con.commit()
-				cursor.close()
+				try:
+					con.execute("UPDATE Artists SET mbid = ? WHERE artist_id = ?;", (mbid, artistId))
+					con.commit()
+				except DatabaseError as e:
+					LOG(f"YampScreen: writeMbidToDb: {e}", "err")
 				con.close()
 
 	def getFanarttv(self, mbid, artistId):
-		user_agent = 'Mozilla/5.0 (Macintosh; U; Intel Mac OS X 10_6_4; en-US) AppleWebKit/534.3 (KHTML, like Gecko) Chrome/6.0.472.63 Safari/534.3'
-		headers = {'User-Agent': user_agent}
 		mbid = str(mbid)
 		self.artistIdFanart = artistId
 		url = "https://webservice.fanart.tv/v3/music/%s?api_key=%s" % (quote_plus(mbid), quote_plus(self.fanarttvAppApikey))
 		if self.fanarttvPersonalApikey.strip():
 			url = url + '&client_key=%s' % (quote_plus(self.fanarttvPersonalApikey))
-		LOG('YampScreen: getFanarttv:  url: %s' % url, 'all')
 		loadUrl(self, url, callback=self.getFanartParseJson, fail=self.getFanartFailed)
 		self.showFanartNumberDl(text=_('trying to get\npicture list...'))
 
-	def getFanartParseJson(self, resultString):
+	def getFanartParseJson(self, response):
 		try:
-			LOG('YampScreen: getFanartParseJson: Start: artist: %s resultString > 100: %d' % (self.artistFanartDl, len(resultString.content) > 100), 'all')
-			jsonDict = resultString.json()
-			if 'artistbackground' in jsonDict:
-				numberPics = len(jsonDict["artistbackground"])
-			else:
-				numberPics = 0
-			LOG('YampScreen: getFanartParseJson: number of pictures: %d' % (numberPics), 'all')
-			if numberPics == 0:
-				LOG('YampScreen: getFanartParseJson: no artistart pictures found for %s' % (self.artistFanartDl), 'all')
-				self.artistFanartDl = ''
-				self.showFanartNumberDl(text=_('no pictures\nfound'), failed=True)
-				self.writePicsloadedToDb()  # no pictures, do not search again
-				return
-			picNum = 0
-			fulllist = []
-			for pic in jsonDict["artistbackground"]:
-				picNum += 1
-				url = pic["url"]
-				LOG('YampScreen: getFanartParseJson: No: %d  url: %s' % (picNum, url), 'all')
-				fulllist.append(url)
-			# check, if picture already existing
-			tempList = []
-			for pic in fulllist:
-				searchPath = join(self.pathArtistPic, basename(pic))  # .encode()
-				if not exists(searchPath) or not isfile(searchPath):
-					tempList.append(pic)
-			self.artistBgPicsList = tempList
-			LOG('YampScreen: getFanartParseJson: BgListaftercheck: len: %d \n%s' % (len(self.artistBgPicsList), '\n'.join(self.artistBgPicsList)), 'all')
-			try:
-				if len(self.artistBgPicsList) > 0:  # pictures existing for download
-					self.fanartNumberDl = len(self.artistBgPicsList)
-					self.fanartSuccessDl = 0
-					self.downloadPiclist()
-				else:
-					self.writePicsloadedToDb()  # no pictures
-					self.artistFanartDl = ''
-			except Exception as e:
-				self.artistFanartDl = ''
-				LOG('YampScreen: getFanartParseJson: downloadPiclist: EXCEPT: %s' % (str(e)), 'err')
-		except Exception as e:
+			urls = [x["url"] for x in response.json().get("artistbackground", [])]
+		except (AttributeError, KeyError, ValueError) as e:
+			LOG(f"YampScreen: getFanartParseJson: {e}", "err")
+			self.getFanartFailed(e)
+			return
+		self.artistBgPicsList = [x for x in urls if basename(x) and not isfile(join(self.pathArtistPic, basename(x)))]
+		LOG('YampScreen: getFanartParseJson: artist: %s pictures: %d new: %d' % (self.artistFanartDl, len(urls), len(self.artistBgPicsList)), 'all')
+		if self.artistBgPicsList:
+			self.fanartNumberDl = len(self.artistBgPicsList)
+			self.fanartSuccessDl = 0
+			self.downloadPiclist()
+		else:  # do not search again
+			self.writePicsloadedToDb()
 			self.artistFanartDl = ''
-			try:
-				LOG('YampScreen: getFanartParseJson: artist: %s resultString > 100: %d EXCEPT: %s' % (self.artistFanartDl, len(resultString) > 100, str(e)), 'err')
-			except Exception as e:
-				LOG('YampScreen: getFanartParseJson: LOG: EXCEPT: %s' % (str(e)), 'err')
-		self.showFanartNumberDl()
+			if urls:
+				self.showFanartNumberDl()
+			else:
+				self.showFanartNumberDl(text=_('no pictures\nfound'), failed=True)
 
 	def getFanartFailed(self, result):
 		try:
@@ -5152,34 +3510,15 @@ class YampScreenV33(Screen, InfoBarBase, InfoBarSeek, InfoBarNotifications, Help
 				if config.plugins.yampmusicplayer.capitalizeTitleAndArtist.value:
 					currartist = titlecase(currartist)
 				if currartist == self.artistFanartDl:
+					self.slidePath = ""  # read the directory again
 					self.initScreenSaver(artist=currartist)
 					LOG('YampScreen: downloadPiclist: new artistbgpictures: initScreenSaver', 'all')
 			self.artistFanartDl = ''
 			self.showFanartNumberDl()
 			return
 		LOG('YampScreen: downloadPiclist: len(list) > 0: artistBgPicsList: %s' % (self.artistBgPicsList), 'all')
-		url = ""
-		try:
-			url = self.artistBgPicsList[0]  # .encode()
-		except Exception as e:
-			LOG('YampScreen: downloadPiclist: url: EXCEPT: %s' % (str(e)), 'err')
-		filename, fullname = "", ""
-		try:
-			filename = url.rsplit('/', 1)[1]
-		except Exception as e:
-			LOG('YampScreen: downloadPiclist: filename: EXCEPT: %s' % (str(e)), 'err')
-		try:
-			fullname = join(self.pathArtistPic, filename)
-		except Exception as e:
-			LOG('YampScreen: downloadPiclist: fullname: EXCEPT: %s' % (str(e)), 'err')
-		try:
-			LOG("YampScreen: downloadPiclist: url: %s fullname: %s" % (url, fullname), 'all')
-		except Exception as e:
-			LOG('YampScreen: LOG downloadPiclist: url, filename: EXCEPT: %s' % (str(e)), 'err')
-		try:
-			LOG("YampScreen: downloadPiclist: getUrlData: url: %s fullname: %s" % (url, fullname), 'all')
-		except Exception as e:
-			LOG('YampScreen: downloadPiclist: LOG getUrlData: url: EXCEPT: %s' % (str(e)), 'err')
+		url = self.artistBgPicsList[0]
+		fullname = join(self.pathArtistPic, basename(url))
 		self.showFanartNumberDl()
 		try:
 			LOG('YampScreen: downloadPiclist: fanartDlTimer start', 'all')
@@ -5213,7 +3552,6 @@ class YampScreenV33(Screen, InfoBarBase, InfoBarSeek, InfoBarNotifications, Help
 			LOG('YampScreen: artistartDownloadFinished: downloadPiclist: EXCEPT: %s' % (str(e)), 'err')
 
 	def artistartDownloadFailed(self, result):
-		artist = self.artistFanartDl
 		LOG("YampScreen: artistartDownloadFailed: DlTimerActive: %d artist: %s" % (self.fanartDlTimer.isActive(), self.artistFanartDl), 'all')
 		self.artistFanartDlFinished = True
 		if len(self.artistBgPicsList) > 0:
@@ -5223,92 +3561,33 @@ class YampScreenV33(Screen, InfoBarBase, InfoBarSeek, InfoBarNotifications, Help
 			except Exception as e:
 				LOG('YampScreen: artistartDownloadFailed: remove: EXCEPT: %s' % (str(e)), 'err')
 		if not self.fanartDlTimer.isActive():
-			if len(self.artistBgPicsList) > 0:
-				self.fanartDlTimer.start(self.fanartDlTime, True)
 			self.downloadPiclist()
 
 	def writePicsloadedToDb(self):
 		con, result = ConnectDatabase()
 		if con:
 			try:
-				cursor = con.cursor()
-			except Exception as e:
-				LOG('YampScreen: writePicsloadedToDb: cursor: EXCEPT: %s' % (str(e)), 'err')
-				con.close()
-				return
-			try:
-				date = datetime.now().date()
-				cursor.execute("UPDATE Artists SET picsLoadedDate = ? WHERE artist_id=?", (date, self.artistIdFanart))
-				LOG('YampScreen: writePicsloadedToDb: write picsLoadedDate: %s artistId: %d' % (date, self.artistIdFanart), 'all')
-			except Exception as e:
-				LOG('YampScreen: writePicsloadedToDb: write picsLoadedDate: EXCEPT: %s' % (str(e)), 'err')
-			try:
+				con.execute("UPDATE Artists SET picsLoadedDate = ? WHERE artist_id = ?;", (datetime.now().date().isoformat(), self.artistIdFanart))
 				con.commit()
-			except Exception as e:
-				LOG('YampScreen: writePicsloadedToDb: commit: EXCEPT: %s' % (str(e)), 'err')
-			try:
-				cursor.close()
-			except Exception:
-				pass
-			try:
-				con.close()
-			except Exception as e:
-				LOG('YampScreen: writePicsloadedToDb: close: EXCEPT: %s' % (str(e)), 'err')
-
-	def getUnixErrorString(self, s):
-		# unicode error fix dirty....
-		try:
-			s = s.replace('\xe9', 'e')
-		except Exception as e:
-			LOG('YampScreen: getUnixErrorString: EXCEPT: %s' % (str(e)), 'err')
-		return s
+			except DatabaseError as e:
+				LOG(f"YampScreen: writePicsloadedToDb: {e}", "err")
+			con.close()
 
 	def showArtistSelection(self, artistlist, artistId):  # select artist, if several with same name
-		try:
-			if len(artistlist) > 1:
-				self.hideScreenSaver()
-				menu = []
-				textLen = []
-				idx = 0
-				try:
-					for artis in artistlist:
-						text = ', '.join(artis[:6]).rstrip(', ')  # .encode("utf-8", 'ignore')
-						text = sub(r'(, )+', ', ', text)
-						LOG('YampScreen: showArtistSelection: len: %d text: %s' % (len(text), text), 'all')
-						menu.append((text, str(idx)))
-						textLen.append(len(text) + 10)
-						idx += 1
-				except Exception as e:
-					LOG('YampScreen: showArtistSelection: menu append: EXCEPT: %s' % (str(e)), 'err')
-				self.par1 = artistlist
-				self.par2 = artistId
-				title = _('Several Artists %s found at musicbrainz.org, please select Artist') % (self.artistFanartDl)
-				LOG('YampScreen: showArtistSelection: len: %d title: %s' % (len(title), title), 'all')
-				textLen.append(len(title))
-				title = title.ljust(max(textLen)) + '.'
-				try:
-					self.session.openWithCallback(self.showArtistSelectionCB, ChoiceBox, title=title, list=menu)
-				except Exception as e:
-					LOG('YampScreen: showArtistSelection: ChoiceBox: EXCEPT: %s' % (str(e)), 'err')
-					self.getArtistPicsCB(artistId, None)
-			elif len(artistlist) == 1:
-				mbid = artistlist[0][6]
-				self.writeMbidToDb(mbid, artistId)
-				self.getArtistPicsCB(artistId, mbid)
-			else:
-				self.getArtistPicsCB(artistId, None)
-		except Exception as e:
-			LOG('YampScreen: showArtistSelection: : EXCEPT: %s' % (str(e)), 'err')
-			self.getArtistPicsCB(artistId, None)
-
-	def showArtistSelectionCB(self, choice):
-		artistlist = self.par1
-		artistId = self.par2
-		if choice is None:
-			mbid = None
+		if len(artistlist) > 1:
+			self.hideScreenSaver()
+			menu = [(", ".join(y for y in x[:6] if y), x[6]) for x in artistlist]
+			title = _('Several Artists %s found at musicbrainz.org, please select Artist') % (self.artistFanartDl)
+			width = max(len(title), max(len(x[0]) for x in menu) + 10)
+			self.session.openWithCallback(boundFunction(self.showArtistSelectionCB, artistId), ChoiceBox, title=title.ljust(width) + '.', list=menu)
 		else:
-			mbid = artistlist[int(choice[1])][6]
+			mbid = artistlist[0][6] if artistlist else None
 			self.writeMbidToDb(mbid, artistId)
+			self.getArtistPicsCB(artistId, mbid)
+
+	def showArtistSelectionCB(self, artistId, choice):
+		mbid = choice[1] if choice else None
+		self.writeMbidToDb(mbid, artistId)
 		self.getArtistPicsCB(artistId, mbid)
 		if not self.currentIsVideo or self.videoStartMode != "manual":
 			self.resetScreenSaverTimer()
@@ -5316,154 +3595,74 @@ class YampScreenV33(Screen, InfoBarBase, InfoBarSeek, InfoBarNotifications, Help
 
 # Database actions own thread
 # Possibly blocking database actions use their own thread and are called from their own screen (YampDatabaseScreen)
-class ThreadQueue:
+class YampDbActions:
 	def __init__(self):
-		self.__list = []
-		self.__lock = Lock()
+		self.messages = []  # append and pop(0) are thread safe
+		self.messagePump = ePythonMessagePump()
+		self.isRunning = False
+		self.isCancelled = False
 
-	def push(self, val):
-		lock = self.__lock
-		lock.acquire()
-		self.__list.append(val)
-		lock.release()
+	def cancel(self):
+		self.isCancelled = True
 
-	def pop(self):
-		lock = self.__lock
-		lock.acquire()
-		ret = self.__list.pop()
-		lock.release()
-		return ret
+	def start(self, path, recursive):
+		if not self.isRunning:
+			self.isRunning = True
+			self.isCancelled = False
+			self.messages.clear()
+			Thread(target=self.run, args=(path, recursive), daemon=True).start()
 
+	def send(self, state, text1, text2):
+		self.messages.append((state, text1, text2, self.counter[:]))
+		self.messagePump.send(0)
 
-class YampDbActions(Thread):
-	def __init__(self):
-		Thread.__init__(self)
-		self.__running = False
-		self.__cancel = False
-		self.__path = None
-		self.__messages = ThreadQueue()
-		self.__messagePump = ePythonMessagePump()
-
-	def __getMessagePump(self):
-		return self.__messagePump
-	MessagePump = property(__getMessagePump)
-
-	def __getMessageQueue(self):
-		return self.__messages
-	Message = property(__getMessageQueue)
-
-	def __getRunning(self):
-		return self.__running
-	isRunning = property(__getRunning)
-
-	def Cancel(self):
-		self.__cancel = True
-
-	def Start(self, func, dir, recursive):
-		if not self.__running:
-			self.__running = True
-			self.__func = func
-			self.__path = dir
-			self.__recursive = recursive
-			self.start()
-
-	def run(self):
-		self.mp = self.__messagePump
-		self.__running = True
-		self.__cancel = False
+	def run(self, path, recursive):
+		self.counter = [0, 0, 0]  # added, updated, skipped
+		text1 = _("Error!\nCan not open database!\nCheck if database path is correct and writeable!\n\nPress OK to close.")
+		text2 = ""
 		con, result = ConnectDatabase()
 		if con:
-			con.text_factory = str
-			cursor = con.cursor()
-			self.counterAdded = 0
-			self.counterActualized = 0
-			self.counterSkipped = 0
-			self.checkTime = time()
-			if self.__func == "add":
-				self.__messages.push((THREAD_WORKING, _("searching ... "), ""))
-				self.mp.send(0)
-				self.addDirToDatabase(con, cursor, self.__path, self.__recursive)
-				if not self.__cancel:
-					con.commit()
-				cursor.close()
-				con.close()
-				msgAdded = _('%d files added to database\n\n') % (self.counterAdded)
-				msgActualized = _('%d files actualized\n\n') % (self.counterActualized)
-				msgSkipped = _('%d files skipped\n\n\n') % (self.counterSkipped)
-				msgClose = _('Press OK to close.')
-				msg1 = ''
-				if self.__cancel:
-					msg1 = _('Process aborted.')
-				else:
-					msg1 = _('Process finished.')
-				self.__messages.push((THREAD_FINISHED, msg1, msgAdded + msgActualized + msgSkipped + msgClose))
-		else:
-			self.__messages.push((THREAD_FINISHED, _("Error!\nCan not open database!\nCheck if database path is correct and writeable!\n\nPress OK to close."), ""))
-		self.mp.send(0)
-		self.__running = False
-		Thread.__init__(self)
+			try:
+				self.send(THREAD_WORKING, _("searching ... "), "")
+				self.addDirToDatabase(con, path, recursive)
+				text1 = _('Process aborted.') if self.isCancelled else _('Process finished.')
+			except (DatabaseError, OSError) as e:
+				LOG(f"YampDbActions: run: {e}", "err")
+				text1 = _('Process aborted.') + f"\n\n{e}"
+			con.close()
+			text2 = _('%d files added to database\n\n') % self.counter[0] + _('%d files updated\n\n') % self.counter[1] + _('%d files skipped\n\n\n') % self.counter[2] + _('Press OK to close.')
+		self.isRunning = False
+		self.send(THREAD_FINISHED, text1, text2)
 
-	def addDirToDatabase(self, con, cursor, dir, recursive=True):
-		global selectedDirExcludeValue, dirExcludeOptions
-		filelist = YampFileList(dir, matchingPattern=r"(?i)^.*\.(mp2|mp3|wav|flac|ogg|m4a|m3u|pls|e2pls|mp4|avi|mpg|flv|m2ts|m4v|mkv|mov|mpeg|ts|wmv|divx)", useServiceRef=True, showMountpoints=False, isTop=True, additionalExtensions="4098:m3u 4098:e2pls 4098:pls")
-		for x in filelist.getFileList():
-			if self.__cancel:
+	def addDirToDatabase(self, con, path, recursive):
+		value = int(config.plugins.yampmusicplayer.dbExcludeDir.value)
+		excluded = dirExcludeOptions[:2] if value == 3 else dirExcludeOptions[value - 1:value] if value else []
+		extensions = [x for x in MEDIA_EXTENSIONS if x not in (".dat", ".vob")]
+		cursor = con.cursor()
+		checkTime = time()
+		for ref in YampFileList.findFiles(path, extensions, recursive, excluded, PLAYLISTSERVICES):
+			if self.isCancelled:
 				break
-			if x[0][1] is True:  # isDir
-				if recursive and x[0][0] != dir:
-					# check Exclusions
-					if selectedDirExcludeValue == 0:  # no excludes
-						self.addDirToDatabase(con, cursor, x[0][0])
-					elif selectedDirExcludeValue == 3:  # both excludes
-						if (not x[1][7].startswith(dirExcludeOptions[0])) and (not x[1][7].startswith(dirExcludeOptions[1])):
-							self.addDirToDatabase(con, cursor, x[0][0])
-					else:  # one exclude
-						if not x[1][7].startswith(dirExcludeOptions[selectedDirExcludeValue - 1]):
-							self.addDirToDatabase(con, cursor, x[0][0])
-					con.commit()
-			else:  # isFile
-				f = x[0][0].getPath()
-				if f.lower().endswith(".m3u") or f.lower().endswith(".pls") or f.lower().endswith(".e2pls"):
-					result = dbInsert(con, cursor, x[0][0], table="playlists", update=False)
-				else:
-					result = dbInsert(con, cursor, x[0][0], table="titles", update=False)
-				if result == 1:
-					self.counterAdded += 1
-				elif result == 2:
-					self.counterActualized += 1
-				else:
-					self.counterSkipped += 1
-				if time() - self.checkTime >= 0.15:  # update interval for GUI
-					msg = _("added to database (%d)\n\nactualized in database (%d)\n\nalready exists in database (%d)") % (self.counterAdded, self.counterActualized, self.counterSkipped)
-					try:
-						self.__messages.push((THREAD_WORKING, f, msg))
-					except Exception as e:
-						LOG('YampDbActions: ++ simPump added: push: EXCEPT: ' + str(e), 'err')
-					self.mp.send(0)
-					self.checkTime = time()
+			result = dbInsert(cursor, ref)
+			self.counter[{1: 0, 2: 1}.get(result, 2)] += 1
+			if time() - checkTime >= 0.15:  # update interval for GUI
+				con.commit()
+				self.send(THREAD_WORKING, ref.getPath(), _("added to database (%d)\n\nupdated in database (%d)\n\nalready exists in database (%d)") % tuple(self.counter))
+				checkTime = time()
+		con.commit()
 
 
-databaseActions = YampDbActions()  # Build instance of YampDbActions class
+databaseActions = YampDbActions()
 
 
 # More screens - Database Screen
-class YampDatabaseScreenV33(Screen):
-	def __init__(self, session, func, dir, recursive=False):
+class YampDatabaseScreenV33(YampLcdText, Screen):
+	def __init__(self, session, path, recursive=False):
 		Screen.__init__(self, session)
 		self.skin = readSkin("YampDatabase.xml")
-		self.func = func
-		self.dir = dir
-		self.recursive = recursive
 		self.finished = False
-		self.LcdText = ''
 		self.runningUpdate = True
-		if self.func == "add":
-			if self.recursive:
-				self["title"] = Label(_("YAMP Music Player - Add directory incl. Subdirs to Database"))
-			else:
-				self["title"] = Label(_("YAMP Music Player - Add directory to Database"))
-		else:
-			self["title"] = Label(_("YAMP Music Player - Database Actions"))
+		self["title"] = Label(_("YAMP Music Player - Add directory incl. Subdirs to Database") if recursive else _("YAMP Music Player - Add directory to Database"))
 		self["key_red"] = Label(_("Cancel"))
 		self["key_green"] = Label("")
 		self["message1"] = Label()
@@ -5476,10 +3675,8 @@ class YampDatabaseScreenV33(Screen):
 			"ok": self.keyClose,
 		}, -1)
 		self.onClose.append(self.__onClose)
-		self["key_green"].setText('')
-		databaseActions.MessagePump.recv_msg.get().append(self.gotThreadMsg)
-		if not databaseActions.isRunning:
-			databaseActions.Start(func, dir, recursive)
+		databaseActions.messagePump.recv_msg.get().append(self.gotThreadMsg)
+		databaseActions.start(path, recursive)
 		self.startupTimer = eTimer()
 		self.startupTimer.callback.append(self.startupChecks)
 		self.runningTimer = eTimer()
@@ -5487,88 +3684,56 @@ class YampDatabaseScreenV33(Screen):
 		self.onLayoutFinish.append(self.layoutFinished)
 
 	def keyCancel(self):
-		try:
-			if databaseActions.isRunning:
-				databaseActions.Cancel()
-		except Exception as e:
-			LOG('YampDatabaseScreen: keyCancel: EXCEPT: ' + str(e), 'err')
+		if self.finished:
+			self.close()
+		else:
+			databaseActions.cancel()
 
 	def keyClose(self):
-		try:
-			if self["key_green"].getText():
-				self.close()
-		except Exception as e:
-			LOG('YampDatabaseScreen: keyClose: EXCEPT: ' + str(e), 'err')
+		if self.finished:
+			self.close()
 
 	def layoutFinished(self):
 		self.startupTimer.start(1000, True)
 
 	def startupChecks(self):
-		self.summaries.showHideLcdCover(False)
+		if 'cover' in config.plugins.yampmusicplayer.yampLcdMode.value:
+			self.summaries.showHideLcdCover(False)
 		self.runningTimer.start(4000, False)
 
 	def runningTimerCb(self):
 		self.runningUpdate = True
 
-	def gotThreadMsg(self, msg=""):
-		msg = msg or databaseActions.Message.pop()
-		if self.finished is False:
-			self["message1"].setText(msg[1])
-			self["message2"].setText(msg[2])
-			textList = msg[2].split('\n')
-			text1 = text2 = text3 = ''
-			nrIns = nrAct = nrSki = '0'
-			try:
-				if len(textList) == 5:
-					nrIns = textList[0].split()[0]
-					nrAct = textList[2].split()[0]
-					nrSki = textList[4].split()[0]
-					text1 = nrIns + _(' inserted')
-					text2 = nrAct + _(' actualized')
-					text3 = nrSki + _(' skipped')
-			except Exception as e:
-				LOG('YampDatabaseScreen: gotThreadMsg: EXCEPT: ' + str(e), 'err')
-			lcdMode = config.plugins.yampmusicplayer.yampLcdMode.value
-			if lcdMode == 'running':
-				if self.runningUpdate:
-					self.updateLCDText(nrIns + '-' + nrAct + '-' + nrSki, 1)
-					self.runningUpdate = False
-			elif lcdMode == 'oneline' or lcdMode == 'cover1':
-				self.updateLCDText(_("DB Insert:") + nrIns + '-' + nrAct + '-' + nrSki, 1)
-			else:  # threelines or = cover3
-				self.updateLCDText(text1, 1)
-				self.updateLCDText(text2, 2)
-				self.updateLCDText(text3, 3)
-		if msg[0] == THREAD_FINISHED:
+	def gotThreadMsg(self, msg=None):
+		if self.finished or not databaseActions.messages:
+			return
+		state, text1, text2, counter = databaseActions.messages.pop(0)
+		self["message1"].setText(text1)
+		self["message2"].setText(text2)
+		lcdMode = config.plugins.yampmusicplayer.yampLcdMode.value
+		numbers = "%d-%d-%d" % tuple(counter)
+		if lcdMode == 'running':
+			if self.runningUpdate:
+				self.updateLCDText(numbers, 1)
+				self.runningUpdate = False
+		elif lcdMode == 'oneline' or lcdMode == 'cover1':
+			self.updateLCDText(_("DB Insert:") + numbers, 1)
+		else:  # threelines or = cover3
+			self.updateLCDText(str(counter[0]) + _(' inserted'), 1)
+			self.updateLCDText(str(counter[1]) + _(' updated'), 2)
+			self.updateLCDText(str(counter[2]) + _(' skipped'), 3)
+		if state == THREAD_FINISHED:
 			self.finished = True
 			self.updateLCDText(_('DB insert finished'), 1)
 			self["key_red"].setText('')
 			self["key_green"].setText(_('OK'))
 
 	def __onClose(self):
-		databaseActions.MessagePump.recv_msg.get().remove(self.gotThreadMsg)
+		databaseActions.messagePump.recv_msg.get().remove(self.gotThreadMsg)
 		self.startupTimer.stop()
 		self.runningTimer.stop()
 		del self.startupTimer
 		del self.runningTimer
-
-	def updateLCDText(self, text, line):
-		if config.plugins.yampmusicplayer.yampLcdMode.value == 'running':
-			self.LcdText = text
-		else:
-			self.summaries.setText(text, line)
-
-	def getLcdText(self):  # for LCD Running Text
-		return (self.LcdText)
-
-	def createSummary(self):
-		confLcd = config.plugins.yampmusicplayer.yampLcdMode.value
-		if confLcd == 'off':
-			return
-		elif confLcd == 'running':
-			return YampLCDRunningScreenV33
-		else:
-			return YampLCDScreenV33
 
 # General routines - Database actions
 
@@ -5577,10 +3742,6 @@ def ConnectDatabase():
 	dbPath = join(config.plugins.yampmusicplayer.databasePath.value, "yamp.db")
 	try:
 		con = connect(dbPath)
-		try:
-			LOG('ConnectDatabase: dbPath: %s con: %s ' % (dbPath, con), 'all')
-		except Exception as e:
-			LOG('ConnectDatabase: dbPath: con : EXCEPT: ' + str(e), 'err')
 		if not access(dbPath, W_OK):
 			LOG('ConnectDatabase: dbPath: no write access %s' % (dbPath), 'err')
 			con.close()
@@ -5591,503 +3752,125 @@ def ConnectDatabase():
 	return con, 0
 
 
-def checkIfDbexists():
-	dbPath = join(config.plugins.yampmusicplayer.databasePath.value, "yamp.db")
-	return (exists(dbPath))
-
-
-def checkDatabaseHasData():
-	result = 0
-	con, result = ConnectDatabase()
-	if result > 0:
-		return 0
-	count = 0
-	try:
-		if con:
-			cur = con.cursor()
-			cur.execute("SELECT COUNT (*) FROM Titles;")
-			row = cur.fetchone()
-			count = row[0]
-			cur.close()
-	except Exception:  # Db probably has wrong/no structure
-		try:
-			clearDatabase()  # delete DB and build new one
-			count = 0
-		except Exception as e:
-			LOG('Yamp.py: checkDatabaseHasData: clearDatabase: EXCEPT: %s' % (str(e)), 'err')
-	return count
-
-
 def clearDatabase():
 	try:
 		remove(join(config.plugins.yampmusicplayer.databasePath.value, "yamp.db"))
-	except Exception as e:
-		LOG('YampScreen: clearDatabase: delete Database: EXCEPT: %s' % (str(e)), 'err')
-	try:
-		con, result = createDatabase()  # create new DB
-		if con:
-			con.close()
-	except Exception as e:
-		LOG('YampScreen: clearDatabase: build new Database: EXCEPT: %s' % (str(e)), 'err')
+	except OSError as e:
+		LOG(f"YampScreen: clearDatabase: {e}", "err")
+	prepareDatabase()
 
 
-def createDatabase():
-	dbPath = join(config.plugins.yampmusicplayer.databasePath.value, "yamp.db")
-	try:
-		con = connect(dbPath)
-		try:
-			LOG('createDatabase: dbPath: %s con: %s ' % (dbPath, con), 'all')
-		except Exception:
-			LOG('createDatabase: dbPath: con : EXCEPT', 'err')  # Test
-		if not access(dbPath, W_OK):
-			LOG('createDatabase: dbPath: no write access %s' % (dbPath), 'err')
-			con.close()
-			return None, 2
-	except Exception as e:
-		LOG('createDatabase: cannot open database dbPath: %s : %s' % (dbPath, str(e)), 'err')
-		return None, 1
-	cur = con.cursor()  # !!!
-	cur.execute('CREATE TABLE IF NOT EXISTS Playlists (playlist_id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT, playlist_filename TEXT NOT NULL UNIQUE, playlist_title TEXT);')
-	cur.execute('CREATE TABLE IF NOT EXISTS Titles (title_id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT, filename TEXT NOT NULL UNIQUE, title TEXT, artist_id INTEGER, album_id INTEGER, genre_id INTEGER, date_id INTEGER, date TEXT, length TEXT, tracknr INTEGER, sref TEXT, albumartist_id INTEGER DEFAULT 0);')
-	cur.execute('CREATE TABLE IF NOT EXISTS Artists (artist_id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT, artist TEXT NOT NULL UNIQUE, mbid TEXT, picsLoadedDate TEXT DEFAULT "2000-01-01", artistShort TEXT);')
-	cur.execute('CREATE TABLE IF NOT EXISTS Albums (album_id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT, album TEXT NOT NULL );')
-	cur.execute('CREATE TABLE IF NOT EXISTS Genres (genre_id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT, genre TEXT NOT NULL UNIQUE);')
-	cur.execute('CREATE TABLE IF NOT EXISTS Dates (date_id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT, date TEXT NOT NULL UNIQUE);')
-	cur.close()
-	return con, 0
+def removeUnusedEntries(con):
+	con.execute("DELETE FROM Artists WHERE artist_id NOT IN (SELECT artist_id FROM Titles UNION SELECT albumartist_id FROM Titles);")
+	con.execute("DELETE FROM Albums WHERE album_id NOT IN (SELECT album_id FROM Titles);")
+	con.execute("DELETE FROM Genres WHERE genre_id NOT IN (SELECT genre_id FROM Titles);")
+	con.execute("DELETE FROM Dates WHERE date_id NOT IN (SELECT date_id FROM Titles);")
 
 
-def dbUpgradeV33():
-	if not checkIfDbexists():
-		createDatabase()
-		return 0
-	if checkDatabaseHasData() == 0:
-		clearDatabase()  # empty  -> delete and create new
-		return 0
-
+def prepareDatabase():  # create missing tables and upgrade the database of an old version
+	albums = 0
+	state = DB_ERROR
 	con, result = ConnectDatabase()
 	if con:
+		con.isolation_level = None  # all or nothing, also for the changes of the tables
 		try:
-			con.row_factory = Row
-		except Exception:
-			LOG('dbUpgradeV33: row_factory: EXCEPT', 'err')
-		cursor = con.cursor()
-		try:
-			cursor.execute("SELECT * FROM Artists")
-		except Exception:
-			LOG('dbUpgradeV33: SELECT: EXCEPT', 'err')
-		rows = cursor.fetchone()
-		try:
-			a = rows['artist_id']
-		except Exception:
-			LOG('dbUpgradeV33: a=rows[artist_id]: EXCEPT: most likely empty database', 'err')
-			try:
-				cursor.close()
-				con.close()
-			except Exception as e:
-				LOG('dbUpgradeV33: close1: EXCEPT: ' + str(e), 'err')
-			return 1
-		try:
-			b = rows['artist']
-		except Exception:
-			LOG('dbUpgradeV33: b=rows[artist]: EXCEPT: most likely empty database', 'err')
-			return 2
-		try:
-			c = rows['mbid']
-			LOG('dbUpgradeV33: c=rows[mbid] exists: already upgraded to V33', 'all')
-			return 0
-		except Exception:
-			LOG('dbUpgradeV33: c=rows[mbid]: EXCEPT: must be upgraded to V33', 'all')
-		upgradeerror = 0
-		try:
-			cursor.execute("ALTER TABLE Artists ADD COLUMN 'mbid' TEXT")
-		except Exception as e:
-			LOG('dbUpgradeV33: ALTER TABLE: mbid: EXCEPT: ' + str(e), 'err')
-			upgradeerror = 3
-		try:
-			con.commit()
-		except Exception as e:
-			LOG('dbUpgradeV33: commit: EXCEPT: ' + str(e), 'err')
-			upgradeerror = 5
-		try:
-			cursor.close()
-			con.close()
-		except Exception as e:
-			LOG('dbUpgradeV33: close: EXCEPT: ' + str(e), 'err')
-		return upgradeerror
+			con.execute("BEGIN")
+			con.execute("CREATE TABLE IF NOT EXISTS Playlists (playlist_id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT, playlist_filename TEXT NOT NULL UNIQUE, playlist_title TEXT);")
+			con.execute("CREATE TABLE IF NOT EXISTS Titles (title_id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT, filename TEXT NOT NULL UNIQUE, title TEXT, artist_id INTEGER, album_id INTEGER, genre_id INTEGER, date_id INTEGER, date TEXT, length TEXT, tracknr INTEGER, sref TEXT, albumartist_id INTEGER DEFAULT 0);")
+			con.execute("CREATE TABLE IF NOT EXISTS Artists (artist_id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT, artist TEXT NOT NULL UNIQUE, mbid TEXT, picsLoadedDate TEXT DEFAULT '2000-01-01', artistShort TEXT);")
+			con.execute("CREATE TABLE IF NOT EXISTS Albums (album_id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT, album TEXT NOT NULL);")
+			con.execute("CREATE TABLE IF NOT EXISTS Genres (genre_id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT, genre TEXT NOT NULL UNIQUE);")
+			con.execute("CREATE TABLE IF NOT EXISTS Dates (date_id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT, date TEXT NOT NULL UNIQUE);")
+			state = DB_OK if con.execute("SELECT COUNT (*) FROM Titles;").fetchone()[0] else DB_EMPTY
+			artistColumns = [x[1] for x in con.execute("PRAGMA table_info(Artists);")]
+			if "mbid" not in artistColumns:
+				con.execute("ALTER TABLE Artists ADD COLUMN mbid TEXT;")
+			if "artistShort" not in artistColumns:
+				albums = upgradeDatabaseV331(con)
+			titleColumns = [x[1] for x in con.execute("PRAGMA table_info(Titles);")]
+			if "date_id" not in titleColumns:
+				con.execute("ALTER TABLE Titles ADD COLUMN date_id INTEGER;")
+			if "albumartist_id" not in titleColumns:
+				con.execute("ALTER TABLE Titles ADD COLUMN albumartist_id INTEGER DEFAULT 0;")
+				state = DB_UPGRADED if state == DB_OK else state
+			con.execute("UPDATE Titles SET albumartist_id = artist_id WHERE albumartist_id = 0;")
+			for table, column in (("Titles", "artist_id"), ("Titles", "albumartist_id"), ("Titles", "album_id"), ("Titles", "genre_id"), ("Titles", "date_id"), ("Artists", "artistShort"), ("Albums", "album")):
+				con.execute(f"CREATE INDEX IF NOT EXISTS idx{table}_{column} ON {table} ({column});")
+			con.execute("COMMIT")
+		except DatabaseError as e:
+			LOG(f"YampScreen: prepareDatabase: {e}", "err")
+			state = DB_ERROR
+			if con.in_transaction:
+				con.execute("ROLLBACK")
+		con.close()
+	return albums, state
 
 
-def dbUpgradeV331():
-	if not checkIfDbexists():
-		return 0
-	if checkDatabaseHasData() == 0:
-		return 999  # empty database
-	con, result = ConnectDatabase()
-	upgradeInfo = 0
-	if con:
-		cursor = None
-		try:
-			con.row_factory = Row
-		except Exception:
-			LOG('dbUpgradeV331: row_factory: EXCEPT', 'err')
-		try:
-			cursor = con.cursor()
-		except Exception:
-			LOG('dbUpgradeV331: cursor: EXCEPT', 'err')
-		if cursor:
-			try:
-				cursor.execute("SELECT * FROM Artists")
-			except Exception:
-				LOG('dbUpgradeV331: SELECT: EXCEPT', 'err')
-			rows = cursor.fetchone()
-			try:
-				a = rows['artist_id']
-			except Exception:
-				LOG('dbUpgradeV331: a=rows[artist_id]: EXCEPT: most likely empty database', 'err')
-				upgradeInfo = -1
-			try:
-				b = rows['artist']
-			except Exception:
-				LOG('dbUpgradeV331: b=rows[artist]: EXCEPT: most likely empty database', 'err')
-				upgradeInfo -= 1
-			try:
-				c = rows['artistShort']
-				LOG('dbUpgradeV331: c=rows[artistShort] exists: already upgraded to V331', 'all')
-				return 0
-			except Exception:
-				LOG('dbUpgradeV331: c=rows[artistShort]: Database will be upgraded to V331', 'all')
-			try:
-				# remove picsloaded, add picsLoadedDate, artistShort for Artists
-				cursor.execute("ALTER TABLE Artists RENAME TO ArtistsOld")
-				cursor.execute("CREATE TABLE Artists (artist_id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT, artist TEXT NOT NULL UNIQUE, mbid TEXT, picsLoadedDate TEXT DEFAULT '2000-01-01', artistShort TEXT)")
-				cursor.execute("INSERT INTO Artists (artist_id, artist, mbid) SELECT artist_id, artist, mbid FROM ArtistsOld")
-				cursor.execute("DROP TABLE ArtistsOld")
-			except Exception as e:
-				upgradeInfo -= 1
-				LOG('dbUpgradeV331: remove picsloaded, add -Date + artistShort : EXCEPT: ' + str(e), 'err')
-			try:
-				makeArtistsShort(cursor)
-			except Exception as e:
-				upgradeInfo -= 1
-				LOG('dbUpgradeV331: makeArtistsShort: EXCEPT: ' + str(e), 'err')
-			try:
-				# remove UNIQUE for album
-				cursor.execute("ALTER TABLE Albums RENAME TO AlbumsOld")
-				cursor.execute("CREATE TABLE Albums (album_id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT, album TEXT NOT NULL)")
-				cursor.execute("INSERT INTO Albums (album_id, album) SELECT album_id, album FROM AlbumsOld")
-				cursor.execute("DROP TABLE AlbumsOld")
-			except Exception as e:
-				upgradeInfo -= 1
-				LOG('dbUpgradeV331: remove UNIQUE from album: EXCEPT: ' + str(e), 'err')
-			try:
-				con.commit()
-			except Exception as e:
-				LOG('dbUpgradeV331: commit: EXCEPT: ' + str(e), 'err')
-				upgradeInfo -= 1
-			try:
-				if upgradeInfo == 0:
-					newTitles = updateSpecialAlbums(con, cursor)
-					upgradeInfo = 1000 + newTitles
-			except Exception as e:
-				LOG('Yamp.py: dbUpgradeV331: updateSpecialAlbums: EXCEPT: ' + str(e), 'err')
-			try:
-				cursor.close()
-				con.close()
-			except Exception as e:
-				LOG('dbUpgradeV331: close: EXCEPT: ' + str(e), 'err')
-			if upgradeInfo == 0:
-				upgradeInfo = 1  # upgrade succesful
-			return upgradeInfo
+def upgradeDatabaseV331(con):  # new columns, the name of an album is no longer unique
+	con.execute("ALTER TABLE Artists RENAME TO ArtistsOld;")
+	con.execute("CREATE TABLE Artists (artist_id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT, artist TEXT NOT NULL UNIQUE, mbid TEXT, picsLoadedDate TEXT DEFAULT '2000-01-01', artistShort TEXT);")
+	con.execute("INSERT INTO Artists (artist_id, artist, mbid) SELECT artist_id, artist, mbid FROM ArtistsOld;")
+	con.execute("DROP TABLE ArtistsOld;")
+	for artistId, artist in con.execute("SELECT artist_id, artist FROM Artists;").fetchall():
+		con.execute("UPDATE Artists SET artistShort = ? WHERE artist_id = ?;", (removeFeaturing(artist), artistId))
+	con.execute("ALTER TABLE Albums RENAME TO AlbumsOld;")
+	con.execute("CREATE TABLE Albums (album_id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT, album TEXT NOT NULL);")
+	con.execute("INSERT INTO Albums (album_id, album) SELECT album_id, album FROM AlbumsOld;")
+	con.execute("DROP TABLE AlbumsOld;")
+	# "Greatest Hits" was one album for all artists
+	titles = con.execute("SELECT title_id, artist_id, Titles.album_id FROM Titles INNER JOIN Albums ON Titles.album_id = Albums.album_id WHERE Albums.album LIKE 'GREATEST HITS';").fetchall()
+	newAlbums = {}
+	for titleId, artistId, albumId in titles:
+		if (artistId, albumId) not in newAlbums:
+			newAlbums[(artistId, albumId)] = con.execute("INSERT INTO Albums (album) VALUES('Greatest Hits');").lastrowid
+		con.execute("UPDATE Titles SET album_id = ? WHERE title_id = ?;", (newAlbums[(artistId, albumId)], titleId))
+	con.execute("DELETE FROM Albums WHERE album LIKE 'GREATEST HITS' AND album_id NOT IN (SELECT album_id FROM Titles);")
+	return len(titles)
+
+
+def removeFeaturing(artist):
+	return sub('(?i)( +feat)(.*)', '', artist).strip()
+
+
+def getEntryId(cursor, table, column, value, **others):  # look for the entry, create it if it is missing
+	idName = f"{column}_id"
+	row = cursor.execute(f"SELECT {idName} FROM {table} WHERE {column} = ?;", (value,)).fetchone()
+	if row is None:
+		names = [column, *others]
+		cursor.execute(f"INSERT INTO {table} ({', '.join(names)}) VALUES({', '.join('?' * len(names))});", (value, *others.values()))
+		return cursor.lastrowid
+	return row[0]
+
+
+def dbInsert(cursor, ref):  # Return: 0: skipped, 1: added 2: updated
+	filename = ref.getPath()
+	if filename.lower().endswith(PLAYLIST_EXTENSIONS):
+		cursor.execute("INSERT OR IGNORE INTO Playlists (playlist_filename, playlist_title) VALUES(?, ?);", (filename, ref.getName() or basename(filename)))
+		return 1 if cursor.rowcount == 1 else 0
+	title, album, genre, artist, albumartist, date, length, tracknr, strBitrate = readID3Infos(filename)
+	if config.plugins.yampmusicplayer.capitalizeTitleAndArtist.value:
+		title = titlecase(title)
+		artist = titlecase(artist)
+		albumartist = titlecase(albumartist)
+	albumartist = albumartist or artist
+	artistId = getEntryId(cursor, "Artists", "artist", artist, artistShort=removeFeaturing(artist))
+	albumartistId = getEntryId(cursor, "Artists", "artist", albumartist, artistShort=removeFeaturing(albumartist))
+	if album.lower().startswith("greatest hits"):  # one album for each artist
+		row = cursor.execute("SELECT Titles.album_id FROM Titles INNER JOIN Albums ON Titles.album_id = Albums.album_id WHERE Titles.artist_id = ? AND Albums.album = ? COLLATE NOCASE;", (artistId, album)).fetchone()
+		albumId = row[0] if row else cursor.execute("INSERT INTO Albums (album) VALUES(?);", (album,)).lastrowid
+	else:
+		albumId = getEntryId(cursor, "Albums", "album", album)
+	genreId = getEntryId(cursor, "Genres", "genre", genre)
+	dateId = getEntryId(cursor, "Dates", "date", date[:4] if date[:4].isdigit() else "n/a")
+	values = (title, artistId, albumId, genreId, dateId, length, date, tracknr, albumartistId)
+	row = cursor.execute("SELECT title, artist_id, album_id, genre_id, date_id, length, date, tracknr, albumartist_id FROM Titles WHERE filename = ?;", (filename,)).fetchone()
+	if row is None:
+		cursor.execute("INSERT INTO Titles (title, artist_id, album_id, genre_id, date_id, length, date, tracknr, albumartist_id, filename, sref) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);", (*values, filename, str(ServiceReference(ref))))
+		return 1
+	if row != values:
+		cursor.execute("UPDATE Titles SET title = ?, artist_id = ?, album_id = ?, genre_id = ?, date_id = ?, length = ?, date = ?, tracknr = ?, albumartist_id = ? WHERE filename = ?;", (*values, filename))
+		return 2
 	return 0
-
-
-def dbUpgradeV332():
-	if not checkIfDbexists():
-		return 0
-	if checkDatabaseHasData() == 0:
-		return 999  # empty database
-	con, result = ConnectDatabase()
-	upgradeInfo = 0
-	if con:
-		try:
-			con.row_factory = Row
-		except Exception:
-			LOG('dbUpgradeV332: row_factory: EXCEPT', 'err')
-		cursor = con.cursor()
-		try:
-			cursor.execute("SELECT * FROM Titles")
-		except Exception:
-			LOG('dbUpgradeV332: SELECT: EXCEPT', 'err')
-		rows = cursor.fetchone()
-		try:
-			a = rows['title_id']
-		except Exception:
-			LOG('dbUpgradeV332: a=rows[title_id]: EXCEPT: most likely empty database', 'err')
-			upgradeInfo = -1
-		try:
-			b = rows['filename']
-		except Exception:
-			LOG('dbUpgradeV332: b=rows[filename]: EXCEPT: most likely empty database', 'err')
-			upgradeInfo -= 1
-		try:
-			c = rows['albumartist_id']
-			LOG('dbUpgradeV332: c=rows[albumartist_id] exists: already upgraded to V332', 'all')
-			return 0
-		except Exception as e:
-			LOG('dbUpgradeV332: c=rows[albumartist_id]: Database will be upgraded to V332', 'all')
-		try:
-			cursor.execute("ALTER TABLE Titles ADD COLUMN 'albumartist_id' INTEGER DEFAULT 0")
-		except Exception as e:
-			LOG('dbUpgradeV332: ALTER TABLE: albumartist_id: EXCEPT: ' + str(e), 'err')
-			upgradeInfo = -1
-		try:
-			if upgradeInfo == 0:
-				updated = updateAlbumArtists(con, cursor)
-		except Exception as e:
-			LOG('Yamp.py: dbUpgradeV332: updateAlbumArtists: EXCEPT: ' + str(e), 'err')
-		try:
-			con.commit()
-		except Exception as e:
-			LOG('dbUpgradeV33: commit: EXCEPT: ' + str(e), 'err')
-			upgradeInfo = -1
-		try:
-			cursor.close()
-			con.close()
-		except Exception as e:
-			LOG('dbUpgradeV332: close: EXCEPT: ' + str(e), 'err')
-		if upgradeInfo == 0:
-			upgradeInfo = 1  # upgrade succesful
-		return upgradeInfo
-	return 0
-
-
-def updateAlbumArtists(con, cursor):
-	retVal = 0
-	try:
-		cursor.execute("SELECT title_id, artist_id, albumartist_id FROM Titles")
-		rows = cursor.fetchall()
-		if len(rows) == 0:
-			return 0
-		for title in rows:
-			if title[2] == 0:
-				try:
-					cursor.execute("UPDATE Titles SET albumartist_id = %d WHERE title_id = %d" % (title[1], title[0]))
-					retVal += 1
-				except Exception as e:
-					LOG('dbUpgradeV332: updateAlbumArtists: write albumartist: EXCEPT: ' + str(e), 'err')
-		con.commit()
-	except Exception as e:
-		LOG('dbUpgradeV332: updateAlbumArtists: EXCEPT: ' + str(e), 'err')
-	return retVal
-
-
-def updateSpecialAlbums(con, cursor):
-	try:
-		# AlbumID 0, Artist 1, ArtistID 2, Album 3 , TitleID 4
-		cursor.execute("SELECT Albums.album_id, Artists.artist, Artists.artist_id, Albums.album, Titles.title_id FROM Titles INNER JOIN Artists ON Titles.artist_id = Artists.artist_id INNER JOIN Albums ON Titles.album_id = Albums.album_id WHERE Albums.album LIKE 'GREATEST HITS' ORDER BY Artists.artist_id")
-	except Exception as e:
-		LOG('Yamp.py: updateSpecialAlbums: exec SQL: EXCEPT: ' + str(e), 'err')
-	rows = []
-	albIdArtId, actIDs = [], []
-	try:
-		rows = cursor.fetchall()
-		if len(rows) == 0:
-			return 0  # no 'Greatest HitS'
-		albIdArtId = []
-		actIDs = []
-	except Exception as e:
-		LOG('Yamp.py: updateSpecialAlbums: setValues: EXCEPT: ' + str(e), 'err')
-	try:
-		newAlbumsTitles = []
-		newAlbumID = oldAlbumID = 0
-		for row in rows:
-			found = False
-			actIDs = [row[0], row[2]]
-			oldAlbumID = row[0]
-			# find existing AlbumID AND ArtistID in list
-			for exist in albIdArtId:
-				if exist[0] == row[0] and exist[1] == row[2]:
-					found = True
-					newalbTit = [newAlbumID, row[4]]
-					newAlbumsTitles.append(newalbTit)
-					break
-			if not found:  # new album or new artist
-				# make new album
-				cursor.execute("INSERT INTO Albums (album) VALUES(?);", ("Greatest Hits",))
-				newAlbumID = cursor.lastrowid
-				albIdArtId.append(actIDs)
-				newalbTit = [newAlbumID, row[4]]
-				newAlbumsTitles.append(newalbTit)
-		retVal = len(newAlbumsTitles)
-		for albumTitle in newAlbumsTitles:
-			cursor.execute("UPDATE Titles SET album_id = %d WHERE title_id = %d" % (albumTitle[0], albumTitle[1]))
-		# delete old common album Greatest Hits
-		if oldAlbumID > 0:
-			cursor.execute('DELETE FROM Albums WHERE album_id = %d;' % oldAlbumID)
-		con.commit()
-	except Exception as e:
-		LOG('Yamp.py: updateSpecialAlbums: execute: EXCEPT: ' + str(e), 'err')
-		retVal = -1
-	return retVal
-
-
-def makeArtistsShort(cursor):  # if DB is upgraded...
-	row = ["", ""]
-	try:
-		cursor.execute("SELECT * FROM Artists")
-		rows = cursor.fetchall()
-		for row in rows:
-			artistShort = sub('(?i)( +feat)(.*)', '', row[1]).strip()  # remove Featuring
-			cursor.execute("UPDATE Artists SET artistShort = ? WHERE artist_id = ?", (artistShort, row[0]))
-	except Exception as e:
-		LOG('Yamp.py: dbUpgradeV331: makeArtistsShort: EXCEPT: ' + row[1] + ': ' + str(e), 'err')
-
-
-def dbInsert(con, cursor, ref, table="titles", update=False):  # Return: 0: skipped, 1: added 2: actualized
-	res = 0
-	f = ref.getPath()
-	sref = str(ServiceReference(ref))
-	if table == "titles":
-		try:
-			cursor.execute("SELECT title_id FROM Titles WHERE filename = ?;", (f,))
-		except Exception as e:
-			LOG('YampDbActions: dbInsert: SELECT title_id: EXCEPT: ' + str(e), 'err')
-		rowFile = cursor.fetchone()
-		title, album, genre, artist, albumartist, date, length, tracknr = "", "", "", "", "", "", "", ""
-		try:
-			title, album, genre, artist, albumartist, date, length, tracknr, strBitrate = readID3Infos(f)
-		except Exception as e:
-			LOG('YampDbActions: dbInsert: readID3Infos: EXCEPT: ' + str(e), 'err')
-		artistShort = sub('(?i)( +feat)(.*)', '', artist).strip()  # remove Featuring
-		if config.plugins.yampmusicplayer.capitalizeTitleAndArtist.value:
-			title = titlecase(title)
-			artist = titlecase(artist)
-			albumartist = titlecase(albumartist)
-		try:
-			LOG('YampDbActions: dbInsert: title: %s album: %s genre: %s artist: %s albumartist: %s date: %s length: %s tracknr: %d' % (title, album, genre, artist, albumartist, date, length, tracknr), 'all')
-		except Exception as e:
-			LOG('YampDbActions: dbInsert: Log Id3Infos: EXCEPT: ' + str(e), 'err')
-		# get New Values of title, add or get artist, album, genre, date
-		# 1a. Artist
-		# artistShort = sub('(?i)( +feat)(.*)', '', artist).strip()  # remove Featuring
-		cursor.execute("SELECT artist_id FROM Artists WHERE artist = ?;", (artist,))
-		row = cursor.fetchone()
-		if row is None:
-			cursor.execute("INSERT INTO Artists (artist, artistShort) VALUES(?,?);", (artist, artistShort))
-			artistID = cursor.lastrowid
-		else:
-			artistID = row[0]
-		# 1b. Albumartist
-		albumartistShort = sub('(?i)( +feat)(.*)', '', albumartist).strip()  # remove Featuring
-		cursor.execute("SELECT artist_id FROM Artists WHERE artist = ?;", (albumartist,))
-		row = cursor.fetchone()
-		if row is None:
-			cursor.execute("INSERT INTO Artists (artist, artistShort) VALUES(?,?);", (albumartist, albumartistShort))
-			albumartistID = cursor.lastrowid
-		else:
-			albumartistID = row[0]
-		# 2. Album
-		# albumSpecial: check artist also to get multiple entries for example "Greatest Hits"
-		albumSpecial = False
-		for specAlbum in ['greatest hits']:  # Albums, which need special treatment (incl. artist)
-			albumSpecial = album.lower().startswith(specAlbum)
-		if albumSpecial:
-			params = (album, artist)
-			cursor.execute('SELECT Albums.album_id, Artists.artist, Albums.album FROM Titles INNER JOIN Artists ON Titles.artist_id = Artists.artist_id INNER JOIN Albums ON Titles.album_id = Albums.album_id WHERE Albums.album LIKE ? AND Artists.artist LIKE ?', params)
-		else:
-			cursor.execute("SELECT album_id FROM Albums WHERE album = ?;", (album,))
-		row = cursor.fetchone()
-		if row is None:
-			cursor.execute("INSERT INTO Albums (album) VALUES(?);", (album,))
-			albumID = cursor.lastrowid
-		else:
-			albumID = row[0]
-		# 3. Genre
-		cursor.execute("SELECT genre_id FROM Genres WHERE genre = ?;", (genre,))
-		row = cursor.fetchone()
-		if row is None:
-			cursor.execute("INSERT INTO Genres (genre) VALUES(?);", (genre,))
-			genreID = cursor.lastrowid
-		else:
-			genreID = row[0]
-		# 4. date (original) and year
-		try:
-			year = str(int(date[:4]))
-		except Exception:
-			year = 'n/a'
-		cursor.execute("SELECT date_id FROM Dates WHERE date = ?;", (year,))
-		row = cursor.fetchone()
-		if row is None:
-			cursor.execute("INSERT INTO Dates (date) VALUES(?);", (year,))
-			dateID = cursor.lastrowid
-		else:
-			dateID = row[0]
-		if rowFile is None:  # new title: insert
-			# 5. Titles
-			try:
-				cursor.execute("INSERT INTO Titles (filename,title,artist_id,album_id,genre_id,date_id, length,date,tracknr,sref,albumartist_id ) VALUES(?,?,?,?,?,?,?,?,?,?,?);", (f, title, artistID, albumID, genreID, dateID, length, date, tracknr, sref, albumartistID))
-				res = 1
-			except Exception as e:
-				LOG('YampDbActions: dbInsert: 5.Titles: EXCEPT: ' + str(e), 'err')
-		else:  # existing title: update, if necessary
-			isActualized = False
-			cursor.execute("SELECT  title_id, title, artist_id, album_id, genre_id, date_id, length, date, tracknr, albumartist_id FROM Titles WHERE filename = ?;", (f,))
-			row = cursor.fetchone()
-			try:
-				if row[1] != title:  # new Title
-					LOG('YampDbActions: dbInsert: actualize title:  new: *%s* old: %s ' % (title, row[0]), 'all')
-					cursor.execute("UPDATE Titles SET title = ? WHERE title_id = ?", (title, row[0]))
-					isActualized = True
-				if row[2] != artistID:  # new Artist
-					LOG('YampDbActions: dbInsert: actualize artistID for title %s:  new: %d old: %d ' % (title, artistID, row[2]), 'all')
-					cursor.execute("UPDATE Titles SET artist_id = %d WHERE title_id = %d" % (artistID, row[0]))
-					isActualized = True
-				if row[3] != albumID:  # new Album
-					LOG('YampDbActions: dbInsert: actualize albumID for title %s:  new: %d old: %d ' % (title, albumID, row[3]), 'all')
-					cursor.execute("UPDATE Titles SET album_id = %d WHERE title_id = %d" % (albumID, row[0]))
-					isActualized = True
-				if row[4] != genreID:  # new Genre
-					LOG('YampDbActions: dbInsert: actualize genreID for title %s:  new: %d old: %d ' % (title, genreID, row[4]), 'all')
-					cursor.execute("UPDATE Titles SET genre_id = %d WHERE title_id = %d" % (genreID, row[0]))
-					isActualized = True
-				if row[5] != dateID:  # new DateID (Year)
-					LOG('YampDbActions: dbInsert: actualize dateID for title %s:  new: %d old: %d ' % (title, dateID, row[5]), 'all')
-					cursor.execute("UPDATE Titles SET date_id = %d WHERE title_id = %d" % (dateID, row[0]))
-					isActualized = True
-				if row[6] != length:  # new Length
-					LOG('YampDbActions: dbInsert: actualize length for title %s:  new: %s old: %s ' % (title, length, row[6]), 'all')
-					cursor.execute("UPDATE Titles SET length = ? WHERE title_id = ?", (length, row[0]))
-					isActualized = True
-				if row[7] != date:  # new Date (original)
-					LOG('YampDbActions: dbInsert: actualize date for title %s:  new: %s old: %s ' % (title, date, row[7]), 'all')
-					cursor.execute("UPDATE Titles SET date = ? WHERE title_id = ?", (date, row[0]))
-					isActualized = True
-				if row[8] != tracknr:  # new Tracknr
-					LOG('YampDbActions: dbInsert: actualize tracknr for title %s:  new: %d old: %d ' % (title, tracknr, row[8]), 'all')
-					cursor.execute("UPDATE Titles SET tracknr = ? WHERE title_id = ?", (tracknr, row[0]))
-					isActualized = True
-				if row[9] != albumartistID:  # new AlbumArtist
-					LOG('YampDbActions: dbInsert: actualize albumartist for title %s:  new: %d old: %d ' % (title, albumartistID, row[9]), 'all')
-					cursor.execute("UPDATE Titles SET albumartist_id = ? WHERE title_id = ?", (albumartistID, row[0]))
-					isActualized = True
-			except Exception as e:
-				LOG('YampDbActions: dbInsert: Actualize: EXCEPT: ' + str(title) + ': ' + str(e), 'err')
-			if isActualized:
-				res = 2
-	elif table == "playlists":
-		cursor.execute("SELECT playlist_id FROM Playlists WHERE playlist_filename = ?;", (f,))
-		row = cursor.fetchone()
-		if row is None:
-			text = ref.getName() or basename(f)
-			try:
-				try:
-					cursor.execute("INSERT INTO Playlists (playlist_filename,playlist_title) VALUES(?,?);", (f, text))
-				except Exception as e:
-					LOG('YampScreen: dbInsert: playlist: execute sql: EXCEPT: ' + str(e), 'err')
-				res = 1
-			except IntegrityError:
-				pass
-	return res
 
 
 #######################################################################
@@ -6115,18 +3898,7 @@ UC_INITIALS = compile(r"^(?:[A-Z]{1}\.{1}|[A-Z]{1}\.{1}[A-Z]{1})+$")
 MAC_MC = compile(r"^([Mm]c)(\w.+)")
 
 
-def set_small_word_list(small=SMALL):
-	global SMALL_WORDS
-	global SMALL_FIRST
-	global SMALL_LAST
-	global SUBPHRASE
-	SMALL_WORDS = compile(r'^(%s)$' % small, I)
-	SMALL_FIRST = compile(r'^([%s]*)(%s)\b' % (PUNCT, small), I)
-	SMALL_LAST = compile(r'\b(%s)[%s]?$' % (small, PUNCT), I)
-	SUBPHRASE = compile(r'([:.;?!][ ])(%s)' % small)
-
-
-def titlecase(text, callback=None):
+def titlecase(text):
 	"""
 	Titlecases input text
 	This filter changes all words to Title Caps, and attempts to be clever
@@ -6136,7 +3908,6 @@ def titlecase(text, callback=None):
 
 	AlfredENeumann: in <yampDir> No Titlecase, txt excludes may be defined
 	"""
-	global yampTitlecaseNochange
 	for excl in yampTitlecaseNochange:
 		if text.startswith(excl):
 			return (text)
@@ -6148,14 +3919,9 @@ def titlecase(text, callback=None):
 		words = split('[\t ]', line)
 		tc_line = []
 		for word in words:
-			if callback:
-				new_word = callback(word, all_caps=all_caps)
-				if new_word:
-					tc_line.append(new_word)
-					continue
 			if all_caps and UC_INITIALS.match(word):
-					tc_line.append(word)
-					continue
+				tc_line.append(word)
+				continue
 			if APOS_SECOND.match(word):
 				if len(word[0]) == 1 and word[0] not in 'aeiouAEIOU':
 					word = word[0].lower() + word[1] + word[2].upper() + word[3:]
@@ -6171,16 +3937,13 @@ def titlecase(text, callback=None):
 				continue
 			match = MAC_MC.match(word)
 			if match:
-				# if word.lower() != 'machine' and word.lower() != 'machine,' and word.lower() != 'macy':
 				tc_line.append("%s%s" % (match.group(1).capitalize(), match.group(2).capitalize()))
 				continue
 			if "/" in word and "//" not in word:
-				slashed = map(lambda t: titlecase(t, callback), word.split('/'))
-				tc_line.append("/".join(slashed))
+				tc_line.append("/".join(titlecase(x) for x in word.split('/')))
 				continue
 			if '-' in word:
-				hyphenated = map(lambda t: titlecase(t, callback), word.split('-'))
-				tc_line.append("-".join(hyphenated))
+				tc_line.append("-".join(titlecase(x) for x in word.split('-')))
 				continue
 			if all_caps:
 				word = word.lower()

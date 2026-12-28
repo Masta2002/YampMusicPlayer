@@ -4,7 +4,7 @@
 	<eLabel position="0,0" size="1280,60" backgroundColor="#00242424" />
 	<widget name="title" position="20,0" size="380,60" backgroundColor="#18101214" foregroundColor="#00E6E6E6" transparent="1" zPosition="1" font="Regular;22" valign="center" halign="left" />
 	<ePixmap pixmap="/usr/lib/enigma2/python/Plugins/Extensions/YampMusicPlayer/common/help/RahmenBlau1280x720.png" position="0,0" size="1280,720" zPosition="5" transparent="0" alphatest="blend" scale="1" />
-	<ePixmap pixmap="/usr/lib/enigma2/python/Plugins/Extensions/YampMusicPlayer/common/yamp.png" position="1170,10" size="100,40" zPosition="3" transparent="1" alphatest="on" scale="1" />
+	<ePixmap pixmap="/usr/lib/enigma2/python/Plugins/Extensions/YampMusicPlayer/common/yamp.svg" position="1170,10" size="100,40" zPosition="3" transparent="1" alphatest="blend" scale="1" />
 	<ePixmap pixmap="/usr/lib/enigma2/python/Plugins/Extensions/YampMusicPlayer/common/help/smallshadowline.png" position="0,60" size="1280,2" zPosition="2" scale="1"/>
 
 	<widget name="button_red" position="300,20" size="20,24" backgroundColor="#00FF0000" zPosition="1"  />
@@ -24,7 +24,7 @@
 -->
 	<widget name="helpText" position="40,180" size="1200,500"  backgroundColor="#00000000" foregroundColor="#00E6E6E6"  zPosition="2" font="Regular; 20" />
 
-	<widget name="helpPic" pixmap="/usr/lib/enigma2/python/Plugins/Extensions/YampMusicPlayer/common/yamp.png" position="0,0" size="1,1" zPosition="3" transparent="1" alphatest="blend" scale="1" />
+	<widget name="helpPic" pixmap="/usr/lib/enigma2/python/Plugins/Extensions/YampMusicPlayer/yamp.png" position="0,0" size="1,1" zPosition="3" transparent="1" alphatest="blend" scale="1" />
 
 
 </screen>

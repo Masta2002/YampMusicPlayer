@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: YampMusicPlayer\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-28 15:38+0100\n"
+"POT-Creation-Date: 2026-12-28 16:46+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -30,7 +30,7 @@ msgstr ""
 msgid ""
 "\n"
 "\n"
-"will be overwitten.\n"
+"will be overwritten.\n"
 "\n"
 "Do you agree?"
 msgstr ""
@@ -68,9 +68,6 @@ msgstr ""
 msgid "  Videoclip settings  "
 msgstr ""
 
-msgid " actualized"
-msgstr ""
-
 msgid ""
 " changed, Yamp restart required to apply new selection\n"
 "\n"
@@ -83,10 +80,7 @@ msgstr ""
 msgid " skipped"
 msgstr ""
 
-#, python-format
-msgid ""
-"%d files actualized\n"
-"\n"
+msgid " updated"
 msgstr ""
 
 #, python-format
@@ -99,6 +93,12 @@ msgstr ""
 msgid ""
 "%d files skipped\n"
 "\n"
+"\n"
+msgstr ""
+
+#, python-format
+msgid ""
+"%d files updated\n"
 "\n"
 msgstr ""
 
@@ -401,7 +401,7 @@ msgstr ""
 #, python-format
 msgid ""
 "DB-Upgrade to V3.3.1:\n"
-"%d titles have been actualized to the new feature 'Several Albums Greatest Hits separated by Artist possible'.\n"
+"%d titles have been updated to the new feature 'Several Albums Greatest Hits separated by Artist possible'.\n"
 "Please check ..."
 msgstr ""
 
@@ -409,15 +409,6 @@ msgid "Database Mode"
 msgstr ""
 
 msgid "Database actions"
-msgstr ""
-
-msgid "Database has been upgraded to V3.3.1, but the database is empty. Online-search for fanart-pictures has been deactivated. To get all advantages from the new DB options, think about adding files to the database... As long as the online search is deactivated, you will not see this message again!"
-msgstr ""
-
-msgid "Database has been upgraded to V3.3.1. To get all advantages from the new DB options, you should actualize the database. Just insert all your files again to the database..."
-msgstr ""
-
-msgid "Database has been upgraded to V3.3.2, but the database is empty. Online-search for fanart-pictures has been deactivated. To get all advantages from the new DB options, think about adding files to the database... As long as the online search is deactivated, you will not see this message again!"
 msgstr ""
 
 msgid "Database has been upgraded to V3.3.2. ID3-tag AlbumArtist is recognized now. You should rescan at least your Sampler-Albums (various artists) into the database..."
@@ -470,6 +461,13 @@ msgstr ""
 msgid "Delete title entry"
 msgstr ""
 
+#, python-format
+msgid ""
+"Deleting failed!\n"
+"\n"
+"%s"
+msgstr ""
+
 msgid "Directory for saved lyrics"
 msgstr ""
 
@@ -496,12 +494,6 @@ msgid "Display used skin name in Main Screen"
 msgstr ""
 
 msgid "Display/Hide Infobar"
-msgstr ""
-
-#, python-format
-msgid ""
-"Do yo want to delete the lyrics file\n"
-"%s ?"
 msgstr ""
 
 msgid "Do you really want to clear the whole database?"
@@ -531,10 +523,22 @@ msgstr ""
 msgid "Do you really want to delete the current playlist?"
 msgstr ""
 
+#, python-format
+msgid ""
+"Do you really want to delete the file\n"
+"%s ?"
+msgstr ""
+
 msgid "Do you really want to delete the musicbrainz-IDs for all artists from database?"
 msgstr ""
 
 msgid "Do you really want to exit?"
+msgstr ""
+
+#, python-format
+msgid ""
+"Do you want to delete the lyrics file\n"
+"%s ?"
 msgstr ""
 
 msgid "E x t .  P l a y l i s t s"
@@ -671,7 +675,7 @@ msgstr ""
 
 msgid ""
 "Lyrics  have been changed\n"
-"Do yo want to save before exit?"
+"Do you want to save before exit?"
 msgstr ""
 
 msgid "Lyrics / Karaoke timestamp edit options"
@@ -706,7 +710,7 @@ msgstr ""
 
 msgid ""
 "Lyrics have been changed\n"
-"Do yo want to save the lyrics file?"
+"Do you want to save the lyrics file?"
 msgstr ""
 
 msgid "Lyrics line max display time (seconds, 0 = no limit)"
@@ -831,9 +835,6 @@ msgid "Next Song"
 msgstr ""
 
 msgid "Next page"
-msgstr ""
-
-msgid "No Year in Database, see Documentation"
 msgstr ""
 
 #, python-format
@@ -1026,9 +1027,6 @@ msgstr ""
 msgid "Screensaver: Blacklist current picture (don't show again)"
 msgstr ""
 
-msgid "Search"
-msgstr ""
-
 msgid "Search albums"
 msgstr ""
 
@@ -1192,10 +1190,10 @@ msgstr ""
 msgid "Text length line(s) 1(..3)"
 msgstr ""
 
-msgid "There was an error when upgrading the Database to V3.3.1 (or database not existing). To get all advantages from the new DB options, think about deleting the database and rebuild it by re-inserting all files..."
+msgid "The database is empty. Online-search for fanart-pictures has been deactivated. To get all advantages from the database, think about adding files to it... As long as the online search is deactivated, you will not see this message again!"
 msgstr ""
 
-msgid "There was an error when upgrading the Database to V3.3.2 (or database not existing). To get all advantages from the new DB options, think about deleting the database and rebuild it by re-inserting all files..."
+msgid "There was an error when upgrading the database. To get all advantages from the new DB options, think about deleting the database and rebuild it by re-inserting all files..."
 msgstr ""
 
 #, python-format
@@ -1301,9 +1299,6 @@ msgstr ""
 msgid "YAMP Music Player - Add directory to Database"
 msgstr ""
 
-msgid "YAMP Music Player - Database Actions"
-msgstr ""
-
 #, python-format
 msgid "YAMP Music Player - Select Path for %s"
 msgstr ""
@@ -1312,9 +1307,6 @@ msgid "YAMP Music Player Configuration"
 msgstr ""
 
 msgid "YAMP Music Player Lyrics"
-msgstr ""
-
-msgid "YAMP album search - Please enter query:"
 msgstr ""
 
 msgid "YAMP database directory"
@@ -1352,13 +1344,9 @@ msgstr ""
 msgid ""
 "added to database (%d)\n"
 "\n"
-"actualized in database (%d)\n"
+"updated in database (%d)\n"
 "\n"
 "already exists in database (%d)"
-msgstr ""
-
-#, python-format
-msgid "album search: %s"
 msgstr ""
 
 msgid "all"
@@ -2195,13 +2183,13 @@ msgid ""
 "you have to try if transparent or non transparent is working, as this is different on different box-displays\n"
 "\n"
 "!!! Attention VTi: !!!\n"
-"On some Vu-Boxes with VTi only color-selctions\n"
+"On some Vu-Boxes with VTi only color-selections\n"
 "black & white\n"
 "color transparent\n"
 "are working; with a different selection you will get a skin error\n"
 "<pixmap file /tmp/coverlcd.png not found>\n"
 "\n"
-"Reasan unknown. If you get this error on Yamp-start, change the color setting!\n"
+"Reason unknown. If you get this error on Yamp-start, change the color setting!\n"
 "\n"
 "default: black & white"
 msgstr ""
@@ -2633,7 +2621,7 @@ msgstr ""
 msgid "special4"
 msgstr ""
 
-msgid "standard like on muscicbrainz website"
+msgid "standard like on musicbrainz website"
 msgstr ""
 
 #, python-format
@@ -2671,13 +2659,15 @@ msgstr ""
 
 msgid ""
 "trying to get\n"
+"Musicbrainz-ID..."
+msgstr ""
+
+msgid ""
+"trying to get\n"
 "picture list..."
 msgstr ""
 
-msgid "trying to get "
-msgstr ""
-
-msgid "violett"
+msgid "violet"
 msgstr ""
 
 msgid "white"

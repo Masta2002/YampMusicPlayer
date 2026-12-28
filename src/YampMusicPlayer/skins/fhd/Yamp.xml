@@ -95,7 +95,7 @@
 
 	<widget name="coverArt" pixmap="/usr/lib/enigma2/python/Plugins/Extensions/YampMusicPlayer/skins/fhd/no_coverArt.png" position="50,834" size="230,230" zPosition="7" transparent="1" alphatest="blend" scale="1" />
 
-	<ePixmap pixmap="/usr/lib/enigma2/python/Plugins/Extensions/YampMusicPlayer/skins/fhd/yamp.png" position="1580,913" size="200,100" zPosition="3" transparent="1" alphatest="on" scale="1" />
+	<ePixmap pixmap="/usr/lib/enigma2/python/Plugins/Extensions/YampMusicPlayer/common/yamp.svg" position="1580,923" size="200,80" zPosition="3" transparent="1" alphatest="blend" scale="1" />
 
 	<widget source="session.CurrentService" render="Pig" position="1426,833" size="427,240" backgroundColor="transparent" zPosition="4" transparent="0" />
 

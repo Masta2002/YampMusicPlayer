@@ -1,11 +1,7 @@
-#Ausschluss-Liste für "Titlecase"  AlfredENeumann, Februar 2024
-#Exclude-list for "Titlecase"
+# Exclude list for the option that capitalizes titles and artists
 #
-# Texte in dieser Liste werden NICHT titlecased, das heisst, Texte, die damit beginnen, werden unverändert übernommen. Jeder Text in 1 Zeile
-# Zeilen mit # werden nicht berücksichtigt (Kommentar)
-#
-# Texts in this file will not be titlecased, which means: Texts beginning with a text in this list will not be changed by titlecase. Each text in 1 line 
-# Lines beginning with # are ignored (comment)
+# Texts that begin with a text of this list are not changed. One text per line.
+# Lines beginning with # are comments.
 #
 AC-DC
 BAP

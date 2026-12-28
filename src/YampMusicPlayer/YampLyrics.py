@@ -20,9 +20,9 @@
 #######################################################################
 
 from os import remove
-from os.path import exists, isfile
+from os.path import isfile
 from re import sub
-from enigma import eListboxPythonMultiContent, eListbox, eTimer, fontRenderClass, RT_VALIGN_CENTER, RT_HALIGN_LEFT
+from enigma import eTimer, fontRenderClass, RT_VALIGN_CENTER, RT_HALIGN_LEFT
 from Components.ActionMap import ActionMap, HelpableActionMap
 from Components.config import config
 from Components.GUIComponent import GUIComponent
@@ -36,11 +36,12 @@ from Screens.InputBox import InputBox
 from Screens.MessageBox import MessageBox
 from Screens.Screen import Screen
 from Tools.BoundFunction import boundFunction
-from .YampBoxDisplay import YampLCDRunningScreenV33, YampLCDScreenV33
+from .YampBoxDisplay import YampLcdText
 from .YampPixmaps import YampCoverArtPixmap
+from .YampDatabaseList import YampEntryList
 from .YampCommonFunctions import isSameName, loadUrl, readID3Infos
-from .YampGlobals import COVERS_NO, LYRICSS_NO, STATE_PLAY, LYRICSS_LRCLIB, LYRICSS_LYRDIR, LYRICSS_FILE
-from .YampLyricsFunctions import getLyricsFileNames, getLyricsID3, searchLyricsfromFiles, textToList, addTimeOffset, delLyricsLine, lyricsClean
+from .YampGlobals import COVERS_NO, LYRICSS_NO, STATE_PLAY, STATE_STOP, LYRICSS_LRCLIB, LYRICSS_LYRDIR, LYRICSS_FILE
+from .YampLyricsFunctions import addTimeOffset, getLyricsFileNames, getLyricsID3, getLyricsPrio, getTimeStamp, lyricsClean, searchLyricsfromFiles, textToList
 from .YampSkin import readSkin, YampListSkin
 from .myLogger import LOG
 from . import _
@@ -48,7 +49,7 @@ from . import _
 GETLYRICSTIMEOUT = 10
 
 
-class YampLyricsScreenV33(Screen, HelpableScreen):
+class YampLyricsScreenV33(YampLcdText, Screen, HelpableScreen):
 	def __init__(self, session, parent, videoPreviewOnPar):
 		Screen.__init__(self, session)
 		self.skin = readSkin("YampLyrics.xml")
@@ -126,7 +127,6 @@ class YampLyricsScreenV33(Screen, HelpableScreen):
 		self.updateTimer.callback.append(self.updateInfoCyclic)
 		self.lyricsAutoSaveTimer = eTimer()
 		self.lyricsAutoSaveTimer.callback.append(self.autoSaveLyrics)
-		self.LcdText = ''
 		self.autoMoveOn = True
 		self.allowTimeEdit = False
 		self.songPos = 0
@@ -193,15 +193,8 @@ class YampLyricsScreenV33(Screen, HelpableScreen):
 		self.lyricsFoundPrio = LYRICSS_NO
 		self.lyrics = _("Sorry, (still) no lyrics found")
 		self.lyricsChanged()  # trigger buildNewLyrics (make list)
-		songFilename = ""
-		try:
-			if self.parent.playerState == STATE_PLAY:
-				songFilename = self.parent.playlist.getServiceRefList()[self.parent.playlist.getCurrentIndex()].getPath()
-			else:
-				songFilename = self.parent.playlist.getServiceRefList()[self.parent.playlist.getSelectionIndex()].getPath()
-			self.lyricsFileName, self.lyricsFileNameLong, self.lyricsFileNameLrc, self.lyricsFileNameLrcLong = getLyricsFileNames(songFilename)
-		except Exception as e:
-			LOG('YampLyricsScreen: getLyrics: songFileName: EXCEPT' + str(e), 'err')
+		songFilename = self.getSongFilename()
+		self.lyricsFileName, self.lyricsFileNameLong, self.lyricsFileNameLrc, self.lyricsFileNameLrcLong = getLyricsFileNames(songFilename)
 		self.searchId3(songFilename)
 		if self.pixNumLyrics != LYRICSS_NO:
 			self.lyricsChanged()
@@ -209,13 +202,15 @@ class YampLyricsScreenV33(Screen, HelpableScreen):
 			self.lyricsChanged()
 		self.searchLrclib()
 
+	def getSongFilename(self):  # the playing or else the selected title
+		sel = self.parent.playlist.getSelection()
+		return self.parent.playerState < STATE_STOP and self.parent.getPlayingPath() or (sel.getPath() if sel else "")
+
 	# Lyrics search lrclib.net
 	def searchLrclib(self):
-		settings = config.plugins.yampmusicplayer
-		prioList = [x.value for x in (settings.prioLyrics1, settings.prioLyrics2, settings.prioLyrics3, settings.prioLyrics4)]
-		if "lyricsLRC" not in prioList:
+		prio = getLyricsPrio("lyricsLRC")
+		if prio is None:
 			return
-		prio = prioList.index("lyricsLRC") + 1
 		if self.lyricsFoundPrio < prio or "n/a" in (self.artist, self.songtitle) or not self.artist or not self.songtitle:
 			return  # already found with higher priority or nothing to search for
 		titles = [self.songtitle]
@@ -286,124 +281,63 @@ class YampLyricsScreenV33(Screen, HelpableScreen):
 
 # --------------------- edit karaoke timestamp
 	def setTimestamp(self):
-		if not self.allowTimeEdit:
-			return
-		selIndex = self["lyrics"].getSelectionIndex()
-		index = selIndex + self.startIndex
-		milliseconds = (self.songPos / 90) - self.timeStampOffset
-		if milliseconds < 0:
-			milliseconds = 10
-		minutes = milliseconds / 60000
-		seconds = (milliseconds % 60000) / 1000.0
-		self.tiStamp[index] = '[%02d:%05.2f]' % (minutes, seconds)
-		self.timeStampChanged = True
-		self.buildLyricsMenuList(self.txtLines[self.startIndex:], self.tiStamp[self.startIndex:])
-		self.movedown()
+		if self.allowTimeEdit:
+			index = self["lyrics"].getSelectionIndex() + self.startIndex
+			milliseconds = max(10, self.songPos // 90 - self.timeStampOffset)
+			self.tiStamp[index] = getTimeStamp(milliseconds)
+			self.tiStampMsec90[index] = milliseconds * 90
+			self.timeStampChanged = True
+			self.showLines()
+			self.movedown()
+
+	def showLines(self):  # from the first visible line on
+		self.lenLyricslist = len(self.txtLines)
+		self.buildLyricsMenuList(self.txtLines[self.startIndex:], self.tiStamp[self.startIndex:] if self.allowTimeEdit else None)
 
 	def autoMove(self):
 		if not self.autoMoveOn:
 			return
-		try:
-			for index in range(len(self.tiStampMsec90) - 1, -1, -1):
-				if self.songPos >= self.tiStampMsec90[index] and self.tiStampMsec90[index] != 0:
-					# new textline has to be displayed
-					try:
-						if index < self.startIndex:  # list has been manually scrolled down -> scroll back
-							self.startIndex = index
-							if self.allowTimeEdit:
-								self.buildLyricsMenuList(self.txtLines[self.startIndex:], self.tiStamp[self.startIndex:])
-							else:
-								self.buildLyricsMenuList(self.txtLines[self.startIndex:])
-					except Exception as e:
-						LOG('YampLyricsScreen: autoMove: index < self.startIndex: EXCEPT: ' + str(e), 'err')
-
-					self.lyricslist.moveToIndex(index - self.startIndex)
-					if self.txtLines[index].strip() == '':
-						self.movedown()
-
-				# check scrolling
-					if self.lenLyricslist > self.scrollMinLines:  # only scroll when more lines than page
-						while self["lyrics"].getSelectionIndex() > self.scrollLine:
-							self.startIndex += 1
-							if self.allowTimeEdit:
-								self.buildLyricsMenuList(self.txtLines[self.startIndex:], self.tiStamp[self.startIndex:])
-							else:
-								self.buildLyricsMenuList(self.txtLines[self.startIndex:])
-					break
-		except Exception as e:
-			LOG('YampLyricsScreen: autoMove: index: EXCEPT: ' + str(e), 'err')
+		index = next((i for i in range(len(self.tiStampMsec90) - 1, -1, -1) if 0 < self.tiStampMsec90[i] <= self.songPos), -1)
+		if index < 0:
+			return
+		while index < len(self.txtLines) - 1 and not self.txtLines[index].strip() and not self.tiStampMsec90[index + 1]:
+			index += 1
+		startIndex = max(0, index - self.scrollLine) if self.lenLyricslist > self.scrollMinLines else 0  # only scroll when more lines than page
+		if startIndex != self.startIndex:
+			self.startIndex = startIndex
+			self.showLines()
+		if self["lyrics"].getSelectionIndex() != index - startIndex:
+			self.lyricslist.moveToIndex(index - startIndex)
 
 	def moveup(self):
-		self["lyrics"].up()
-		sel = self["lyrics"].getSelection().text.strip()
-		selIndex = self["lyrics"].getSelectionIndex()
-		if sel == '' and not self.lyricsEditMode and selIndex < self.scrollLine and self.startIndex == 0:
-			self.moveup()  # extra move empty line
-		# check scrolling
-		try:
-			if selIndex > 0:
-				selIndex = self["lyrics"].getSelectionIndex()
-				if selIndex <= self.scrollLine and self.startIndex > 0:
-					self.startIndex -= 1
-					if self.startIndex < 0:
-						self.startIndex = 0
-					if self.allowTimeEdit:
-						self.buildLyricsMenuList(self.txtLines[self.startIndex:], self.tiStamp[self.startIndex:])
-					else:
-						self.buildLyricsMenuList(self.txtLines[self.startIndex:])
-					self.lyricslist.moveToIndex(self.scrollLine)
-					sel = self["lyrics"].getSelection().text.strip()
-					if sel == '' and not self.lyricsEditMode:
-						self.moveup()
-		except Exception as e:
-			LOG('YampLyricsScreen: moveup: check scrolling: EXCEPT: ' + str(e), 'err')
+		self.moveLine(-1)
+
+	def moveLine(self, step):
+		index = self["lyrics"].getSelectionIndex() + self.startIndex + step
+		while 0 <= index < len(self.txtLines) and not self.lyricsEditMode and not self.txtLines[index].strip():
+			index += step  # extra move empty line
+		if 0 <= index < len(self.txtLines):
+			startIndex = max(0, index - self.scrollLine) if self.lenLyricslist > self.scrollMinLines else 0  # only scroll when more lines than page
+			if startIndex != self.startIndex:
+				self.startIndex = startIndex
+				self.showLines()
+			self.lyricslist.moveToIndex(index - startIndex)
 
 	def movedown(self):
-		self["lyrics"].down()
-		sel = self["lyrics"].getSelection().text.strip()
-		selIndex = self["lyrics"].getSelectionIndex()
-		if sel == '' and not self.lyricsEditMode and ((selIndex <= self.scrollLine and self.startIndex == 0) or self.lenLyricslist <= self.scrollMinLines):
-			self.movedown()  # extra move empty line
-		# check scrolling
-		try:
-			if self.lenLyricslist > self.scrollMinLines:  # only scroll when more lines than page
-				selIndex = self["lyrics"].getSelectionIndex()
-				if selIndex > self.scrollLine:  # and selIndex + self.startIndex <= len(self.txtLines)
-					self.startIndex += 1
-					if self.allowTimeEdit:
-						self.buildLyricsMenuList(self.txtLines[self.startIndex:], self.tiStamp[self.startIndex:])
-					else:
-						self.buildLyricsMenuList(self.txtLines[self.startIndex:])
-					self.lyricslist.moveToIndex(self.scrollLine)
-					sel = self["lyrics"].getSelection().text.strip()
-					if sel == '' and not self.lyricsEditMode:
-						self.movedown()
-		except Exception as e:
-			LOG('YampLyricsScreen: movedown: check scrolling: EXCEPT: ' + str(e), 'err')
+		self.moveLine(1)
 
 	def autoSaveLyrics(self):
-		LOG('YampLyricsScreen: autoSaveLyrics start: autoSaveLyrics: %d' % (config.plugins.yampmusicplayer.autoSaveLyrics.value), 'all')
-		if not config.plugins.yampmusicplayer.autoSaveLyrics.value:
-			return
-		if self.pixNumLyrics != LYRICSS_LRCLIB:
-			return
-		if (exists(self.lyricsFileNameLong) or exists(self.lyricsFileNameLrcLong)) and (isfile(self.lyricsFileNameLong) or isfile(self.lyricsFileNameLrcLong)):
-			return
-		self.saveLyrics()
+		if config.plugins.yampmusicplayer.autoSaveLyrics.value and self.pixNumLyrics == LYRICSS_LRCLIB and not isfile(self.lyricsFileNameLong) and not isfile(self.lyricsFileNameLrcLong):
+			self.saveLyrics()
 
 	def saveLyrics(self):
 		try:
-			index = 0
-			text = ''
-			for line in self.txtLines:
-				text = text + self.tiStamp[index] + line + '\n'
-				index += 1
-			with open(self.lyricsFileNameLong, "w", encoding="utf-8") as file:
-				file.write(text)
+			with open(self.lyricsFileNameLong, "w", encoding="utf-8") as f:
+				f.writelines(f"{stamp}{line}\n" for stamp, line in zip(self.tiStamp, self.txtLines))
 			self.timeStampChanged = self.lyrisFileChanged = False
 			self.session.open(MessageBox, _("Lyrics saved to %s") % (self.lyricsFileNameLong), type=MessageBox.TYPE_INFO, timeout=5)
-		except Exception as e:
-			LOG('YampLyricsScreen: saveLyrics: EXCEPT: ' + str(e), 'err')
+		except OSError as e:
+			LOG(f"YampLyricsScreen: saveLyrics: {e}", "err")
 			self.session.open(MessageBox, _("Saving lyrics %s failed") % (self.lyricsFileNameLong), type=MessageBox.TYPE_WARNING, timeout=10)
 
 	def overwriteConfirmed(self, answer):
@@ -411,19 +345,16 @@ class YampLyricsScreenV33(Screen, HelpableScreen):
 			self.saveLyrics()
 
 	def deleteConfirmed(self, answer):
-		try:
-			if answer:
+		if answer:
+			try:
 				remove(self.lyricsFileActive)
-				try:
-					self.getLyrics()
-				except Exception as e:
-					LOG('YampLyricsScreen: deleteConfirmed: getlyrics: EXCEPT: ' + str(e), 'err')
-		except Exception as e:
-			LOG('YampLyricsScreen: deleteConfirmed: EXCEPT: ' + str(e), 'err')
+			except OSError as e:
+				self.session.open(MessageBox, _("Deleting failed!\n\n%s") % e, type=MessageBox.TYPE_ERROR, timeout=10)
+			self.getLyrics()
 
 	def setSongInfo(self):
 		try:
-			if self.parent.playerState == STATE_PLAY:  # actual playing title
+			if self.parent.playerState < STATE_STOP:  # actual playing title
 				self.songtitle = self.parent.currTitle
 				self.artist = self.parent.currArtist
 				self.album = self.parent.currAlbum
@@ -432,8 +363,7 @@ class YampLyricsScreenV33(Screen, HelpableScreen):
 				self.length = self.parent.currLength
 				date = self.parent.currDate
 			else:  # selected title in playlist
-				songFilename = self.parent.playlist.getServiceRefList()[self.parent.playlist.getSelectionIndex()].getPath()
-				self.songtitle, self.album, genre, self.artist, albumartist, date, self.length, self.tracknr, self.bitrate = readID3Infos(songFilename)
+				self.songtitle, self.album, genre, self.artist, albumartist, date, self.length, self.tracknr, self.bitrate = readID3Infos(self.getSongFilename())
 			self["songtitle"].setText(self.songtitle.replace('n/a', self.replaceText))
 			self["artist"].setText(self.artist.replace('n/a', self.replaceText))
 			self["album"].setText(self.album.replace('n/a', self.replaceText))
@@ -445,30 +375,18 @@ class YampLyricsScreenV33(Screen, HelpableScreen):
 				self["tracknr"].setText('')
 
 			self["length"].setText(self.length.replace('n/a', self.replaceText))
-			try:
-				self["date"].setText(date)
-			except Exception as e:
-				LOG('YampLyricsScreen: setSongInfo: date: EXCEPT: ' + str(e), 'err')
+			self["date"].setText(date)
 			self["bitrate"].setText(self.bitrate.replace('n/a', self.replaceText))
 		except Exception as e:
 			LOG('YampLyricsScreen: setSongInfo: EXCEPT: ' + str(e), 'err')
-			import traceback
-			traceback.print_exc()
 
 	def setCover(self):
-		lcdMode = config.plugins.yampmusicplayer.yampLcdMode.value
-		if lcdMode != 'off' and lcdMode != 'running':
+		if self.parent.playerState >= STATE_STOP:
+			path = self.getSongFilename()
+			if path:
+				self.parent.updateMusicInformation(path, current=False)
+		if 'cover' in config.plugins.yampmusicplayer.yampLcdMode.value:
 			self.summaries.setCover()
-			if self.parent.playerState != STATE_PLAY:
-				try:
-					path = self.parent.playlist.getServiceRefList()[self.parent.playlist.getSelectionIndex()].getPath()
-					if path is None:
-						path = ''
-					else:
-						title, album, genre, artist, albumartist, date, length, tracknr, strBitrate = readID3Infos(path)
-						self.parent.updateCover(artist, album, title, path)
-				except Exception as e:
-					LOG('YampLyricsScreen: setCover: from playlistselection: EXCEPT: ' + str(e), 'err')
 		self.showCover()
 
 	def showCover(self):
@@ -489,25 +407,21 @@ class YampLyricsScreenV33(Screen, HelpableScreen):
 		if self.parent.playerState != STATE_PLAY:
 			return
 		self.showHideVideoPreview()
-		try:
-			len, self.songPos = self.parent.getSeekData()
-		except Exception as e:
-			LOG('YampLyricsScreen: updateInfoCyclic EXCEPT: ' + str(e), 'err')
+		length, self.songPos = self.parent.getSeekData()
 		self.autoMove()
-		if self.songtitle != self.parent.currTitle:  # new Song
+		if (self.songtitle, self.artist, self.album) != (self.parent.currTitle, self.parent.currArtist, self.parent.currAlbum):  # new Song
 			LOG('YampLyricsScreen: updateInfoCyclic: new song: songtitle: %s  parentsongtitle: %s' % (self.songtitle, self.parent.currTitle), 'all')
 			if self.parent.currentIsVideo and not config.plugins.yampmusicplayer.showLyricsOnVideo.value:
 				self.close()
 				return
 			self.allowTimeEdit = False
 			self.setTextBlueKey()
+			if self.waitForSaveAnswer:
+				return
 			if self.timeStampChanged or self.lyrisFileChanged:
 				self.waitForSaveAnswer = True
-				self.timeStampChanged = self.lyrisFileChanged = False
 				self.setTextGreenKey()
-				self.session.openWithCallback(self.saveConfirmed, MessageBox, _("Lyrics have been changed\nDo yo want to save the lyrics file?"), default=True)
-				return
-			if self.waitForSaveAnswer:
+				self.session.openWithCallback(self.saveConfirmed, MessageBox, _("Lyrics have been changed\nDo you want to save the lyrics file?"), default=True)
 				return
 			self.setSongInfo()
 			self.setLcdText()
@@ -519,124 +433,64 @@ class YampLyricsScreenV33(Screen, HelpableScreen):
 	def saveConfirmed(self, answer):
 		if answer:
 			self.saveLyrics()
+		self.timeStampChanged = self.lyrisFileChanged = False
 		self.waitForSaveAnswer = False
 
 	def buildNewLyrics(self):
-		LOG('YampLyricsScreen: buildNewLyrics: Start', 'all')
 		self.lyrics = lyricsClean(self.lyrics)
-		try:
-			self.tiStamp, self.tiStampMsec90, self.txtLines, tStampMin = textToList(self.lyrics)
-		except Exception as e:
-			LOG('YampLyricsScreen: buildNewLyrics: textToList: EXCEPT: ' + str(e), 'err')
-		try:
-			self.buildLyricsMenuList(self.txtLines)
-		except Exception as e:
-			LOG('YampLyricsScreen: buildNewLyrics: buildLyricsMenuList: EXCEPT: ' + str(e), 'err')
-		try:
-			self.startIndex = 0
-			self.lenLyricslist = len(self.lyricslist)
-			self.lyricslist.moveToIndex(0)
-		except Exception as e:
-			LOG('YampLyricsScreen: buildNewLyrics: setparameters: EXCEPT: ' + str(e), 'err')
-		try:
-			if self.lyricsAutoSaveTimer.isActive():
-				self.lyricsAutoSaveTimer.stop()
-			self.lyricsAutoSaveTimer.start((GETLYRICSTIMEOUT + 10) * 1000, True)
-		except Exception as e:
-			LOG('YampLyricsScreen: buildNewLyrics: autosavelyrics: EXCEPT: ' + str(e), 'err')
+		self.tiStamp, self.tiStampMsec90, self.txtLines = textToList(self.lyrics)
+		self.startIndex = 0
+		self.showLines()
+		self.lyricslist.moveToIndex(0)
+		self.lyricsAutoSaveTimer.start((GETLYRICSTIMEOUT + 10) * 1000, True)
 
 	def buildLyricsMenuList(self, text, timeStamp=None):
-		self.lyricslist.list = []
-		if len(text) > 1:
-			self.lyricslist.list = []
-		if timeStamp is None:
-			try:
-				self.lyricslist.setWithTimeStamp(False)
-				for line in text:
-					self.lyricslist.append(LyricslistEntryComponent(text=line))
-			except Exception:
-				pass
-		else:
-			try:
-				self.lyricslist.setWithTimeStamp(True)
-				index = 0
-				for line in text:
-					self.lyricslist.append(LyricslistEntryComponent(text=line, tiStamp=timeStamp[index]))
-					index += 1
-			except Exception as e:
-				LOG('YampLyricsScreen: buildLyricsMenuList: for line in text:  EXCEPT: ' + str(e), 'err')
+		self.lyricslist.setWithTimeStamp(timeStamp is not None)
+		self.lyricslist.list = [(LyricslistEntryComponent(text=line, tiStamp=stamp),) for line, stamp in zip(text, timeStamp or [""] * len(text))]
 		self.lyricslist.updateList()
-		if len(self.lyricslist) > 1:
-			self.autoMove()
 
 # --------------- user key reactions -----------
 	def keyGreen(self):
-		try:
-			if (self.pixNumLyrics == LYRICSS_FILE or self.pixNumLyrics == LYRICSS_LYRDIR) and not self.allowTimeEdit and not self.timeStampChanged and not self.lyrisFileChanged:
-				if exists(self.lyricsFileNameLong) and isfile(self.lyricsFileNameLong):
-					self.lyricsFileActive = self.lyricsFileNameLong
-				elif exists(self.lyricsFileName) and isfile(self.lyricsFileName):
-					self.lyricsFileActive = self.lyricsFileName
-				self.session.openWithCallback(self.deleteConfirmed, MessageBox, _("Do yo want to delete the lyrics file\n%s ?") % (self.lyricsFileActive), default=True)
-			else:
-				if exists(self.lyricsFileNameLong) and isfile(self.lyricsFileNameLong):
-					self.session.openWithCallback(self.overwriteConfirmed, MessageBox, _("Lyrics-file\n\n%s\n\nexisting already.\n\nDo you really want to overwrite ?") % (self.lyricsFileNameLong), default=False)
-				else:
-					self.saveLyrics()
-		except Exception as e:
-			LOG('YampLyricsScreen: keyGreen: EXCEPT: ' + str(e), 'err')
+		if self.isDeletable():
+			self.session.openWithCallback(self.deleteConfirmed, MessageBox, _("Do you want to delete the lyrics file\n%s ?") % (self.lyricsFileActive), default=False)
+		elif isfile(self.lyricsFileNameLong):
+			self.session.openWithCallback(self.overwriteConfirmed, MessageBox, _("Lyrics-file\n\n%s\n\nexisting already.\n\nDo you really want to overwrite ?") % (self.lyricsFileNameLong), default=False)
+		else:
+			self.saveLyrics()
+
+	def isDeletable(self):  # unchanged lyrics from a file
+		return self.pixNumLyrics in (LYRICSS_FILE, LYRICSS_LYRDIR) and not self.allowTimeEdit and not self.timeStampChanged and not self.lyrisFileChanged
 
 	def keyYellow(self):
-		try:
-			self.autoMoveOn = not self.autoMoveOn
-			self.setTextYellowKey()
-		except Exception as e:
-			LOG('YampLyricsScreen: key_yellow: EXCEPT: ' + str(e), 'err')
+		self.autoMoveOn = not self.autoMoveOn
+		self.setTextYellowKey()
 
 	def keyBlue(self):
-		try:
-			self.allowTimeEdit = not self.allowTimeEdit
-			self.setTextBlueKey()
-			if self.allowTimeEdit:
-				self.buildLyricsMenuList(self.txtLines[self.startIndex:], self.tiStamp[self.startIndex:])
-				self.autoMoveOn = False
-			else:
-				self.buildLyricsMenuList(self.txtLines[self.startIndex:])
-			self.setTextYellowKey()
-			self.setTextGreenKey()
-		except Exception as e:
-			LOG('YampLyricsScreen: keyBlue: EXCEPT: ' + str(e), 'err')
+		index = self["lyrics"].getSelectionIndex()
+		self.allowTimeEdit = not self.allowTimeEdit
+		if self.allowTimeEdit:
+			self.autoMoveOn = False
+		self.showLines()
+		self.lyricslist.moveToIndex(index)
+		self.setTextBlueKey()
+		self.setTextYellowKey()
+		self.setTextGreenKey()
 
 	def keyPause(self):
-		try:
-			self.parent.pause()
-		except Exception as e:
-			LOG('YampLyricsScreen: pause: EXCEPT: ' + str(e), 'err')
+		self.parent.pause()
 
 	def keyPlay(self):
-		try:
-			self.parent.play()
-			self.showHideVideoPreview()
-		except Exception as e:
-			LOG('YampLyricsScreen: play: EXCEPT: ' + str(e), 'err')
+		self.parent.play()
+		self.showHideVideoPreview()
 
 	def previousEntry(self):
-		try:
-			self.parent.previousEntry()
-		except Exception as e:
-			LOG('YampLyricsScreen: previousEntry: EXCEPT: ' + str(e), 'err')
+		self.parent.previousEntry()
 
 	def nextEntry(self):
-		try:
-			self.parent.nextEntry()
-		except Exception as e:
-			LOG('YampLyricsScreen: nextEntry: EXCEPT: ' + str(e), 'err')
+		self.parent.nextEntry()
 
 	def ok(self):
-		try:
-			self.setTimestamp()
-		except Exception as e:
-			LOG('YampLyricsScreen: ok: EXCEPT: ' + str(e), 'err')
+		self.setTimestamp()
 
 	def keyStop(self):
 		self.parent.stopEntry()
@@ -660,12 +514,6 @@ class YampLyricsScreenV33(Screen, HelpableScreen):
 	def key9(self):
 		self.parent.seekOwn(9)
 
-	def keyPrevious(self):
-		self.parent.seekOwn(11)
-
-	def keyNext(self):
-		self.parent.seekOwn(12)
-
 	def keyPercentJumpFwActions(self):
 		if self.jumpFwLongActive:
 			self.jumpFwLongActive = False
@@ -687,14 +535,18 @@ class YampLyricsScreenV33(Screen, HelpableScreen):
 		self.parent.seekOwn(24)
 
 	def skipToListbegin(self):
+		self.startIndex = 0
+		self.showLines()
 		self.lyricslist.moveToIndex(0)
 
 	def skipToListend(self):
+		self.startIndex = max(0, len(self.txtLines) - 1 - self.scrollLine) if self.lenLyricslist > self.scrollMinLines else 0
+		self.showLines()
 		self.lyricslist.moveToIndex(len(self.lyricslist) - 1)
 
 	def keyExit(self):
 		if self.timeStampChanged or self.lyrisFileChanged:
-			self.session.openWithCallback(self.exitConfirmed, MessageBox, _("Lyrics  have been changed\nDo yo want to save before exit?"), default=True)
+			self.session.openWithCallback(self.exitConfirmed, MessageBox, _("Lyrics  have been changed\nDo you want to save before exit?"), default=True)
 		else:
 			self.close()
 
@@ -722,15 +574,14 @@ class YampLyricsScreenV33(Screen, HelpableScreen):
 			menu.append(((_('copy line ')), 'copyline'))
 			menu.append(((_('insert copied line after current ')), 'insertline'))
 			menu.append(((_('delete selected line')), 'delline'))
-			if max(self.tiStampMsec90) == 0:
+			if not any(self.tiStampMsec90):
 				menu.append(((_('No time data in lyrics, no time offset option')), 'noOffset'))
 			else:
 				offsetVal = float(config.plugins.yampmusicplayer.karaokeFileOffsetVal.value) / 1000.0
 				menu.append(((_('Set time stamp offset value for all times in file')), 'offsetval'))
 				textPlus = _('Offset for timestamp (text later)     :   ')
 				textMinus = _('Offset for timestamp  (text earlier) :  -')
-				strOffset = '%02.3f' % (offsetVal)
-				pass
+				strOffset = '%.3f' % (offsetVal)
 				menu.append(((textPlus + strOffset + ' s'), 'offsetpos'))
 				menu.append(((textMinus + strOffset + ' s'), 'offsetneg'))
 		except Exception as e:
@@ -764,7 +615,7 @@ class YampLyricsScreenV33(Screen, HelpableScreen):
 				offsetVal = offsetVal * (-1)
 			try:
 				addTimeOffset(offsetVal, self.tiStampMsec90, self.tiStamp)
-				self.buildLyricsMenuList(self.txtLines, self.tiStamp)
+				self.showLines()
 				self.lyrisFileChanged = True
 				self.setTextGreenKey()
 			except Exception as e:
@@ -791,59 +642,46 @@ class YampLyricsScreenV33(Screen, HelpableScreen):
 		elif choice[1] == 'copyline':
 			self.copiedLine = textLine
 		elif choice[1] == 'insertline':
-			try:
-				newIdx = self.editIndex + 1
-				self.tiStampMsec90.insert(newIdx, 0)
-				self.tiStamp.insert(newIdx, '[00:00.00]')
-				self.txtLines.insert(newIdx, str(self.copiedLine))
-				self.lyrisFileChanged = True
-				self.setTextGreenKey()
-			except Exception as e:
-				LOG('YampLyricsScreen: menuCallback: insertline EXCEPT: ' + str(e), 'err')
+			self.addLine(self.copiedLine)
 		elif choice[1] == 'delline':
-			try:
-				delLyricsLine(self.editIndex, self.tiStampMsec90, self.tiStamp, self.txtLines)
-				self.lyrisFileChanged = True
-				self.setTextGreenKey()
-			except Exception as e:
-				LOG('YampLyricsScreen: menuCallback: delLyricsLine EXCEPT: ' + str(e), 'err')
-		self.buildLyricsMenuList(self.txtLines[self.startIndex:])
+			for x in (self.tiStampMsec90, self.tiStamp, self.txtLines):
+				x.pop(self.editIndex)
+			if not self.txtLines:
+				self.tiStampMsec90, self.tiStamp, self.txtLines = [0], [getTimeStamp(0)], [""]
+			self.linesChanged(self.editIndex)
 
-	def inputOffsetCb(self, Result):
-		try:
-			if Result is not None:
-				if Result.strip() != '':
-					config.plugins.yampmusicplayer.karaokeFileOffsetVal.value = int(Result)
-		except Exception as e:
-			LOG('YampLyricsScreen: inputOffsetCb: EXCEPT: ' + str(e), 'err')
+	def inputOffsetCb(self, result):
+		if result and result.strip().isdigit():
+			config.plugins.yampmusicplayer.karaokeFileOffsetVal.value = int(result)
 
-	def editLineCb(self, Result):
-		try:
-			if Result is not None:
-				self.txtLines[self.editIndex] = Result.strip()
-				self.lyrisFileChanged = True
-				self.setTextGreenKey()
-		except Exception as e:
-			LOG('YampLyricsScreen: editLineCb: EXCEPT: ' + str(e), 'err')
-		self.buildLyricsMenuList(self.txtLines[self.startIndex:])
+	def editLineCb(self, result):
+		if result is not None:
+			self.txtLines[self.editIndex] = result.strip()
+			self.linesChanged(self.editIndex)
 
-	def addLineCb(self, Result):
-		try:
-			newIdx = self.editIndex + 1
-			self.tiStampMsec90.insert(newIdx, 0)
-			self.tiStamp.insert(newIdx, '[00:00.00]')
-			self.txtLines.insert(newIdx, Result.strip())
-			self.lyrisFileChanged = True
-			self.setTextGreenKey()
-		except Exception as e:
-			LOG('YampLyricsScreen: addLineCb: EXCEPT: ' + str(e), 'err')
-		self.buildLyricsMenuList(self.txtLines[self.startIndex:])
+	def addLineCb(self, result):
+		if result is not None:
+			self.addLine(result.strip())
+
+	def addLine(self, text):
+		index = self.editIndex + 1
+		self.tiStampMsec90.insert(index, 0)
+		self.tiStamp.insert(index, getTimeStamp(0))
+		self.txtLines.insert(index, text)
+		self.linesChanged(index)
+
+	def linesChanged(self, index):
+		self.lyrisFileChanged = True
+		self.startIndex = min(self.startIndex, len(self.txtLines) - 1)
+		self.showLines()
+		self.lyricslist.moveToIndex(max(0, min(index, len(self.txtLines) - 1) - self.startIndex))
+		self.setTextGreenKey()
 
 
 # --------------- help functions
 
 	def setTextGreenKey(self):
-		if (self.pixNumLyrics == LYRICSS_FILE or self.pixNumLyrics == LYRICSS_LYRDIR) and not self.allowTimeEdit and not self.timeStampChanged and not self.lyrisFileChanged:
+		if self.isDeletable():
 			self["key_green"].setText(_("Delete"))
 		else:
 			self["key_green"].setText(_("Save"))
@@ -891,6 +729,7 @@ class YampLyricsScreenV33(Screen, HelpableScreen):
 				self.pigElement.instance.hide()
 
 	def cleanup(self):
+		self.isClosed = True  # answers from the internet can still arrive
 		self.triggerTimer.stop()
 		self.updateTimer.stop()
 		self.lyricsAutoSaveTimer.stop()
@@ -898,52 +737,17 @@ class YampLyricsScreenV33(Screen, HelpableScreen):
 		del self.updateTimer
 		del self.lyricsAutoSaveTimer
 
-	def updateLCDText(self, text, line):
-		if config.plugins.yampmusicplayer.yampLcdMode.value == 'running':
-			self.LcdText = text
-		else:
-			self.summaries.setText(text, line)
-
-	def getLcdText(self):  # for LCD Running Text
-		return (self.LcdText)
-
-	def createSummary(self):
-		confLcd = config.plugins.yampmusicplayer.yampLcdMode.value
-		if confLcd == 'off':
-			return
-		elif confLcd == 'running':
-			return YampLCDRunningScreenV33
-		else:
-			return YampLCDScreenV33
-
 	def lockShow(self):
 		pass
 
 	def unlockShow(self):
 		pass
 
-#######################################################################
-#
-# class LyricsList
-#
-#######################################################################
 
-
-class YampLyricsList(GUIComponent):
-	def __init__(self, enableWrapAround=False):  # !!!!
-		GUIComponent.__init__(self)
-		self.list = []
+class YampLyricsList(YampEntryList):
+	def __init__(self):
+		YampEntryList.__init__(self, False)
 		self.withTimeStamp = False
-		self.title = ""
-		self.onSelectionChanged = []
-		self.enableWrapAround = enableWrapAround
-		self.l = eListboxPythonMultiContent()
-		try:
-			self.l.setBuildFunc(self.buildEntry)
-		except Exception as e:
-			LOG('YampLyricsList:__init__:set self.l.setBuildFunc: EXCEPT: ' + str(e), 'err')
-
-	GUI_WIDGET = eListbox
 
 	def buildEntry(self, item):
 		self.w = self.l.getItemSize().width()
@@ -952,10 +756,8 @@ class YampLyricsList(GUIComponent):
 		liney = int(self.fonth * 0.01) + 1
 		lineh = int(self.fonth * 1.05)
 		if self.withTimeStamp:
-			if len(item.text.strip()) == 0:
-				item.tiStamp = ''
 			widthTiStamp = int(lineh * 4.5)
-			res.append(MultiContentEntryText(pos=(0, liney), size=(widthTiStamp, lineh), font=0, flags=RT_HALIGN_LEFT | RT_VALIGN_CENTER, text="%s" % item.tiStamp))
+			res.append(MultiContentEntryText(pos=(0, liney), size=(widthTiStamp, lineh), font=0, flags=RT_HALIGN_LEFT | RT_VALIGN_CENTER, text=item.tiStamp if item.text.strip() else ""))
 			res.append(MultiContentEntryText(pos=(widthTiStamp, liney), size=(self.w - widthTiStamp, lineh), font=0, flags=RT_HALIGN_LEFT | RT_VALIGN_CENTER, text="%s" % item.text))
 		else:
 			res.append(MultiContentEntryText(pos=(0, liney), size=(self.w, lineh), font=0, flags=RT_HALIGN_LEFT | RT_VALIGN_CENTER, text="%s" % item.text))
@@ -971,74 +773,8 @@ class YampLyricsList(GUIComponent):
 		self.l.setFont(0, self.itemFont)
 		return GUIComponent.applySkin(self, desktop, parent)
 
-	def postWidgetCreate(self, instance):
-		try:
-			pass
-		except Exception as e:
-			LOG('YampLyricsList: postWidgetCreate: Start: EXCEPT: ' + str(e), 'err')
-		instance.setContent(self.l)
-		instance.selectionChanged.get().append(self.selectionChanged)
-		if self.enableWrapAround:
-			self.instance.setWrapAround(True)
-		try:
-			pass
-		except Exception as e:
-			LOG('YampLyricsList: postWidgetCreate: End: EXCEPT: ' + str(e), 'err')
-
-	def preWidgetRemove(self, instance):
-		instance.setContent(None)
-		instance.selectionChanged.get().remove(self.selectionChanged)
-
-	def selectionChanged(self):
-		for f in self.onSelectionChanged:
-			f()
-
-	def updateList(self):
-		self.l.setList(self.list)
-
-	def moveToIndex(self, index):
-		self.instance.moveSelectionTo(index)
-
-	def append(self, item):
-		self.list.append((item,))
-
-	def selectionEnabled(self, enabled):
-		if self.instance is not None:
-			self.instance.setSelectionEnable(enabled)
-
-	def pageUp(self):
-		if self.instance is not None:
-			self.instance.moveSelection(self.instance.pageUp)
-
-	def pageDown(self):
-		if self.instance is not None:
-			self.instance.moveSelection(self.instance.pageDown)
-
-	def up(self):
-		if self.instance is not None:
-			self.instance.moveSelection(self.instance.moveUp)
-
-	def down(self):
-		if self.instance is not None:
-			self.instance.moveSelection(self.instance.moveDown)
-
-	def getSelection(self):
-		return self.l.getCurrentSelection() and self.l.getCurrentSelection()[0]
-
-	def getSelectionIndex(self):
-		return self.l.getCurrentSelectionIndex()
-
-	def getLyricsList(self):
-		return self.list
-
 	def setWithTimeStamp(self, withTimeStamp):
 		self.withTimeStamp = withTimeStamp
-
-	def setTitle(self, title):
-		self.title = title
-
-	def __len__(self):
-		return len(self.list)
 
 
 class LyricslistEntryComponent:

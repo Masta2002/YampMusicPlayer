@@ -18,7 +18,6 @@
 # explicitely stated otherwise.
 #######################################################################
 
-from os.path import exists
 from Components.config import config
 from .YampSkin import getSkinFile
 from .myLogger import LOG
@@ -29,9 +28,6 @@ OFFSETCOMMENT = 1700
 def writeLcdRunning():
 	try:
 		xmlfile = getSkinFile("YampLcdRunning.xml")
-		if not exists(xmlfile):
-			LOG('YampFileFunctions: writeLcdRunning: File not found: "%s"' % xmlfile, 'err')
-			return
 		with open(xmlfile, 'r') as f:
 			data = f.read()
 		LcdWidth, LcdHeight, posLcdsize, lastPos = getSize(data, OFFSETCOMMENT)
@@ -53,16 +49,14 @@ def writeLcdRunning():
 		with open(getSkinFile("YampLcdRunning.xml"), 'w') as f:
 			f.write(data)
 		return 0
-	except Exception:
+	except Exception as e:
+		LOG(f'YampFileFunctions: writeLcdRunning: {e}', 'err')
 		return -1
 
 
 def writeLcd():
 	try:
 		xmlfile = getSkinFile("YampLCD.xml")
-		if not exists(xmlfile):
-			LOG('YampFileFunctions: writeLcd: File not found: "%s"' % xmlfile, 'err')
-			return
 		with open(xmlfile, 'r') as f:
 			data = f.read()
 		LcdWidth, LcdHeight, posLcdsize, lastPos = getSize(data, OFFSETCOMMENT)
@@ -155,9 +149,6 @@ def writeLcd():
 def writeVTIRunningRenderer():
 	try:
 		xmlfile = getSkinFile("YampLcdRunning.xml")
-		if not exists(xmlfile):
-			LOG('YampFileFunctions: writeVTIRunningRenderer: File not found: "%s"' % xmlfile, 'err')
-			return
 		with open(xmlfile, 'r') as f:
 			data = f.read()
 		posRender = data.find('render=', OFFSETCOMMENT)
@@ -166,22 +157,21 @@ def writeVTIRunningRenderer():
 		with open(getSkinFile("YampLcdRunning.xml"), 'w') as f:
 			f.write(data)
 		return 0
-	except OSError:
+	except (OSError, ValueError) as e:
+		LOG(f'YampFileFunctions: {e}', 'err')
 		return -1
 
 
 def readCustomCoverSize():
 	try:
 		xmlfile = getSkinFile("YampLCD.xml")
-		if not exists(xmlfile):
-			LOG('YampFileFunctions: readCustomCoverSize: File not found: "%s"' % xmlfile, 'err')
-			return
 		with open(xmlfile, 'r') as f:
 			data = f.read()
 		posCover = data.find('coverArt', OFFSETCOMMENT)
 		WidthCover, HeightCover, posSizeCover, lastPos = getSize(data, posCover)
 		return (int(WidthCover))
-	except OSError:
+	except (OSError, ValueError) as e:
+		LOG(f'YampFileFunctions: {e}', 'err')
 		return -1
 
 
@@ -207,7 +197,6 @@ def getFont(data, startIdx):
 	posFont = data.find('font=', startIdx)
 	posSemik = data.find(';', posFont)
 	posEnd = data.find('"', posSemik)
-	font = data[posFont + 6:posSemik]
 	fontSize = data[posSemik + 1:posEnd]
 	return fontSize, posFont, posEnd
 
@@ -219,11 +208,8 @@ def getForeColor(data, startIdx):
 	return color, posForeColor, posEnd
 
 
-def getAlign(data, startIdx, horiz=True):
-	if horiz:
-		posAlign = data.find('halign=', startIdx)
-	else:
-		posAlign = data.find('align=', startIdx)
+def getAlign(data, startIdx):
+	posAlign = data.find('halign=', startIdx)
 	posEnd = data.find('"', posAlign + 10)
 	align = data[posAlign + 8:posEnd]
 	return align, posAlign, posEnd

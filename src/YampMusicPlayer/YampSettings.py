@@ -44,7 +44,7 @@ colors = [
 	("#BDFF2F", _("light green")),
 	("#FF69B4", _("pink")),
 	("#FF00FF", _("magenta")),
-	("#A81CEE", _("violett")),
+	("#A81CEE", _("violet")),
 	("#1BA1E2", _("cyan")),
 	("#33B5E5", _("light blue")),
 	("#FFB347", _("orange")),
@@ -178,7 +178,7 @@ config.plugins.yampmusicplayer.searchFanart = ConfigSelection(default="60", choi
 config.plugins.yampmusicplayer.fanarttvPersonal = ConfigText(default='1234567890abcdef7890123456789012', fixed_size=True, visible_width=33)  # personal api key
 config.plugins.yampmusicplayer.fanarttvPersonal.setUseableChars('0123456789abcdef')
 config.plugins.yampmusicplayer.searchMbidMode = ConfigSelection(default="standard", choices=[
-		("standard", _("standard like on muscicbrainz website")),
+		("standard", _("standard like on musicbrainz website")),
 		("special", _("special, use if standard is not working")),
 		])
 config.plugins.yampmusicplayer.searchMbidMinScore = ConfigInteger(95, limits=(1, 100))
@@ -299,7 +299,7 @@ try:
 			("800x480", _("800 x 480")),
 			("480x320", _("480 x 320")),
 			("400x240", _("400 x 240")),
-			("320x200", _("320 x 240")),
+			("320x240", _("320 x 240")),
 			("220x176", _("220 x 176")),
 			("132x64", _("132 x 64")),
 			("custom", _("custom")),
@@ -345,7 +345,6 @@ config.plugins.yampmusicplayer.lastVersionDate = ConfigInteger(0)
 config.plugins.yampmusicplayer.startWithDatabase = ConfigYesNo(default=False)
 config.plugins.yampmusicplayer.shuffle = ConfigYesNo(default=False)
 config.plugins.yampmusicplayer.lastPlaylistIndex = ConfigInteger(-1)
-config.plugins.yampmusicplayer.lastSlide = ConfigText(default="")
 config.plugins.yampmusicplayer.debugFile = ConfigText(default="")
 config.plugins.yampmusicplayer.lcdTextPosX = ConfigInteger(0)
 config.plugins.yampmusicplayer.lcdTextLeftMin = ConfigInteger(0)

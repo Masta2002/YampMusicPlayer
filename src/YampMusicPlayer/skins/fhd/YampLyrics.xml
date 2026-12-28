@@ -76,7 +76,7 @@
 				
 	<widget source="session.CurrentService" render="Pig" position="1380,820" size="445,250" backgroundColor="transparent" zPosition="4" transparent="0" />
 
-	<ePixmap pixmap="/usr/lib/enigma2/python/Plugins/Extensions/YampMusicPlayer/skins/fhd/yamp.png" position="1473,850" size="200,100" zPosition="3" transparent="1" alphatest="on" scale="1" />
+	<ePixmap pixmap="/usr/lib/enigma2/python/Plugins/Extensions/YampMusicPlayer/common/yamp.svg" position="1473,860" size="200,80" zPosition="3" transparent="1" alphatest="blend" scale="1" />
 
 
 	<eLabel name="button_red" position="40,85" size="20,24" backgroundColor="#00FF0000" zPosition="1" />

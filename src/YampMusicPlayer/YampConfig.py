@@ -28,15 +28,19 @@ from Components.Label import Label
 from Screens.MessageBox import MessageBox
 from Screens.Screen import Screen
 from .YampFileFunctions import readCustomCoverSize, writeVTIRunningRenderer, readRcButtonTexts
-from .YampBoxDisplay import YampLCDRunningScreenV33, YampLCDScreenV33
+from .YampBoxDisplay import YampLcdText
 from .YampSkin import getSkinFile, isHdSkin, readSkin
 from .myLogger import LOG
 from . import _
 
 TEXTLCD = _('Configuration')
+LCDPRESETS = {  # font size, font size of the running text, cover size
+	"800x480": (64, 150, 400), "480x320": (55, 130, 300), "400x240": (45, 120, 230),
+	"320x240": (45, 120, 230), "220x176": (33, 110, 170), "132x64": (14, 16, 60),
+}
 
 
-class YampConfigScreenV33(Screen, ConfigListScreen):
+class YampConfigScreenV33(YampLcdText, Screen, ConfigListScreen):
 
 	def __init__(self, session, parent, videoPreviewOnPar):
 		Screen.__init__(self, session)
@@ -47,7 +51,6 @@ class YampConfigScreenV33(Screen, ConfigListScreen):
 		dummy1, self.txtRcPvrVideo, txtBouq = readRcButtonTexts()
 		self.list = []
 		self.callingKeyLeft = False
-		self.groupIdx = []
 		self.buildConfig()
 		ConfigListScreen.__init__(self, self.list, session, on_change=self.changedEntry)
 		self["title"] = Label(_("YAMP Music Player Configuration"))
@@ -71,12 +74,11 @@ class YampConfigScreenV33(Screen, ConfigListScreen):
 		self.startTimer.callback.append(self.startActions)
 		self.updateTimer = eTimer()
 		self.updateTimer.callback.append(self.updateTimerActions)
-		self.LcdText = ''
 		# save previous values to detect necessary restart/filesave actions
 		self.previousSkin = config.plugins.yampmusicplayer.yampSkin.value
 		self.previousDbPath = config.plugins.yampmusicplayer.databasePath.value
 		self.previousLcdMode = self.prevMode = config.plugins.yampmusicplayer.yampLcdMode.value
-		self.previousLcdSize = config.plugins.yampmusicplayer.lcdSize.value
+		self.previousLcdSize = self.calculatedLcdSize = config.plugins.yampmusicplayer.lcdSize.value
 		self.previousLcdFontSize = config.plugins.yampmusicplayer.lcdFontSize.value
 		self.previousLcdTextLen = config.plugins.yampmusicplayer.lcdTextLen.value
 		self.previousLcdTextHor = config.plugins.yampmusicplayer.lcdTextHoriz.value
@@ -123,11 +125,7 @@ class YampConfigScreenV33(Screen, ConfigListScreen):
 		self.session.open(MessageBox, msg, type=MessageBox.TYPE_ERROR, timeout=30)
 
 	def getCustomCoverSize(self):
-		customCoverSize = 0
-		try:
-			customCoverSize = readCustomCoverSize()
-		except Exception as e:
-			pass
+		customCoverSize = readCustomCoverSize()
 		if customCoverSize != -1:
 			config.plugins.yampmusicplayer.lcdCoverSize.value = customCoverSize
 		else:
@@ -136,8 +134,8 @@ class YampConfigScreenV33(Screen, ConfigListScreen):
 
 	def buildConfig(self):
 		self.list = []
+		self.groupIdx = []
 		WIDTH = 130 if self.hdSkin else 151
-		EMPTYLINE = "".ljust(WIDTH, " ")
 
 		# General Adjustments
 		self.confSepGen = getConfigListEntry(_('  General Adjustments  ').center(WIDTH, "-"), config.plugins.yampmusicplayer.separator)
@@ -595,7 +593,7 @@ class YampConfigScreenV33(Screen, ConfigListScreen):
 				else:
 					self["help"].setText(_("enter number:\n\nsize of the cover in box-display\n\nRange: 10 .. 999, default: 60"))
 			elif currSelection == self.confCoverColor:
-				self["help"].setText(_("left-right:\n\nselect cover color in box display.\n\nyou have to try if transparent or non transparent is working, as this is different on different box-displays\n\n!!! Attention VTi: !!!\nOn some Vu-Boxes with VTi only color-selctions\nblack & white\ncolor transparent\nare working; with a different selection you will get a skin error\n<pixmap file /tmp/coverlcd.png not found>\n\nReasan unknown. If you get this error on Yamp-start, change the color setting!\n\ndefault: black & white"))
+				self["help"].setText(_("left-right:\n\nselect cover color in box display.\n\nyou have to try if transparent or non transparent is working, as this is different on different box-displays\n\n!!! Attention VTi: !!!\nOn some Vu-Boxes with VTi only color-selections\nblack & white\ncolor transparent\nare working; with a different selection you will get a skin error\n<pixmap file /tmp/coverlcd.png not found>\n\nReason unknown. If you get this error on Yamp-start, change the color setting!\n\ndefault: black & white"))
 			elif currSelection == self.confCoverHoriz:
 				self["help"].setText(_("left-right:\n\nselect horizontal alignment of the cover.\n\nx-position of the cover will be calculated out of display size and cover size\n\ndefault: right"))
 			elif currSelection == self.confCoverVert:
@@ -638,7 +636,7 @@ class YampConfigScreenV33(Screen, ConfigListScreen):
 		if lcdMode == 'off':
 			return
 		if lcdSize == 'custom':
-			self.previousLcdSize = lcdSize
+			self.calculatedLcdSize = lcdSize
 			customCoverSize = self.getCustomCoverSize()
 			if customCoverSize == -1:  # new  custom could not read cover size from file
 				if self.callingKeyLeft:
@@ -654,42 +652,10 @@ class YampConfigScreenV33(Screen, ConfigListScreen):
 				lcdSizeList = lcdSize.split('x')  # lcdSizeList: 0: Width 1: Height
 				lcdWidth = int(lcdSizeList[0])
 				coverInMode = ('cover' in lcdMode)
-				coverInModePrev = ('cover' in self.previousLcdMode)
-				lcdSizeChanged = self.previousLcdSize != lcdSize
-				if lcdSizeChanged:  # or self.previousLcdMode != lcdMode:
-					# LCD size changed: Set preset values
-					self.previousLcdSize = lcdSize
-					if lcdSizeChanged:
-						if lcdSize == '800x480':
-							fontSize = 64
-							runningFontSize = 150
-							coverSizeSetting = 400
-						elif lcdSize == '480x320':
-							fontSize = 55
-							runningFontSize = 130
-							coverSizeSetting = 300
-						elif lcdSize == '400x240' or lcdSize == '320x240':
-							fontSize = 45
-							runningFontSize = 120
-							coverSizeSetting = 230
-						elif lcdSize == '220x176':
-							fontSize = 33
-							runningFontSize = 110
-							coverSizeSetting = 170
-						elif lcdSize == '132x64':
-							fontSize = 14
-							runningFontSize = 16
-							coverSizeSetting = 60
-						if coverInMode:
-							textLen = lcdWidth - coverSizeSetting - textMinLeft
-						else:
-							textLen = lcdWidth - 2 * textMinLeft
-
-						if coverInMode:
-							textLen = lcdWidth - coverSizeSetting - textMinLeft
-						else:
-							textLen = lcdWidth - 2 * textMinLeft
-					self.previousLcdMode = lcdMode
+				if self.calculatedLcdSize != lcdSize:  # Set preset values
+					self.calculatedLcdSize = lcdSize
+					fontSize, runningFontSize, coverSizeSetting = LCDPRESETS.get(lcdSize, (fontSize, runningFontSize, coverSizeSetting))
+					textLen = lcdWidth - 2 * textMinLeft - (coverSizeSetting if coverInMode else 0)
 				# set new limits
 				limitTextLenMax = lcdWidth - textMinLeft * 2  # LCD width
 				limitCoverSizeMax = int(lcdSizeList[1])  # LCD height
@@ -716,13 +682,13 @@ class YampConfigScreenV33(Screen, ConfigListScreen):
 		if alignHor == 'left':
 			posX = textMinLeft
 		elif alignHor == 'center':
-			posX = (int(lcdSizeList[0]) - coverSize) / 2
+			posX = (int(lcdSizeList[0]) - coverSize) // 2
 		else:
 			posX = int(lcdSizeList[0]) - coverSize - textMinLeft
 		if alignVer == 'top':
 			posY = textMinTop
 		elif alignVer == 'center':
-			posY = (int(lcdSizeList[1]) - coverSize) / 2
+			posY = (int(lcdSizeList[1]) - coverSize) // 2
 		else:
 			posY = int(lcdSizeList[1]) - coverSize - textMinTop
 		if posX < 0:
@@ -737,7 +703,7 @@ class YampConfigScreenV33(Screen, ConfigListScreen):
 		if txtAlign == 'left':
 			return (textMinLeft)
 		elif txtAlign == 'center':
-			return ((lcdWidth - txtWidth) / 2)
+			return (lcdWidth - txtWidth) // 2
 		else:
 			return (lcdWidth - txtWidth - textMinLeft)
 
@@ -745,26 +711,10 @@ class YampConfigScreenV33(Screen, ConfigListScreen):
 		self.updateLCDText(TEXTLCD, 1)
 
 	def cleanup(self):
+		self.startTimer.stop()
+		self.updateTimer.stop()
 		del self.startTimer
 		del self.updateTimer
-
-	def updateLCDText(self, text, line):
-		if config.plugins.yampmusicplayer.yampLcdMode.value == 'running':
-			try:
-				self.LcdText = text
-			except Exception:
-				pass
-		else:
-			self.summaries.setText(text, line)
-
-	def getLcdText(self):  # for LCD Running Text
-		return (self.LcdText)
-
-	def createSummary(self):
-		if config.plugins.yampmusicplayer.yampLcdMode.value == 'running':
-			return YampLCDRunningScreenV33
-		else:
-			return YampLCDScreenV33
 
 	def pagedown(self):
 		try:
@@ -798,37 +748,6 @@ class YampConfigScreenV33(Screen, ConfigListScreen):
 			self.session.openWithCallback(self.pathSelectedScreenSaverArtwork, YampSelectPathScreenV33, config.plugins.yampmusicplayer.screenSaverArtworkPath.value, _('screensaver artwork base dir'))
 		elif selection == self.confDebugPath:
 			self.session.openWithCallback(self.pathSelectedDebugPath, YampSelectPathScreenV33, config.plugins.yampmusicplayer.debugPath.value, _('debug files'))
-
-	def changeLyricsPlayOffsetTime(self, val):
-		selection = self["config"].getCurrent()
-		if selection == self.confPlayOffset:
-			try:
-				config.plugins.yampmusicplayer.lyricsPlayOffsetTime.value += val
-			except Exception as e:
-				LOG('YampConfigScreen: changeLyricsPlayOffsetTime: lcdCoverSize: EXCEPT: ' + str(e), 'err')
-			try:
-				self["config"].instance.moveSelection(self["config"].instance.moveDown)
-				self["config"].instance.moveSelection(self["config"].instance.moveUp)
-			except Exception as e:
-				LOG('YampConfigScreen: changeLyricsPlayOffsetTime: moveDown: EXCEPT: ' + str(e), 'err')
-
-	def key1(self):
-		self.changeLyricsPlayOffsetTime(-10)
-
-	def key3(self):
-		self.changeLyricsPlayOffsetTime(10)
-
-	def key4(self):
-		self.changeLyricsPlayOffsetTime(-50)
-
-	def key6(self):
-		self.changeLyricsPlayOffsetTime(50)
-
-	def key7(self):
-		self.changeLyricsPlayOffsetTime(-500)
-
-	def key9(self):
-		self.changeLyricsPlayOffsetTime(500)
 
 	def pathSelectedDatabase(self, result):
 		if result is not None:
@@ -877,13 +796,13 @@ class YampConfigScreenV33(Screen, ConfigListScreen):
 			covAlignChanged = config.plugins.yampmusicplayer.lcdCoverHoriz.value != self.previousLcdCoverHoriz or config.plugins.yampmusicplayer.lcdCoverVert.value != self.previousLcdCoverVert
 		for x in self["config"].list:
 			x[1].save()
+		for x in (config.plugins.yampmusicplayer.lcdTextPosX, config.plugins.yampmusicplayer.lcdCoverPosX, config.plugins.yampmusicplayer.lcdCoverPosY):  # calculated
+			x.save()
 		try:
 			configfile.save()
 		except Exception as e:
 			LOG('YampConfigScreen: keyGreen: EXCEPT save: %s' % (str(e)), 'err')
 		skinChanged = self.previousSkin != config.plugins.yampmusicplayer.yampSkin.value
-		newModeCover = 'cover' in newLcdMode
-		oldModeCover = 'cover' in self.previousLcdMode
 		newModeText1 = newLcdMode == 'oneline' or newLcdMode == 'cover1'
 		newModeText3 = newLcdMode == 'threelines' or newLcdMode == 'cover3'
 		oldModeText1 = self.previousLcdMode == 'oneline' or self.previousLcdMode == 'cover1'

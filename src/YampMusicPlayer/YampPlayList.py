@@ -20,7 +20,6 @@
 #######################################################################
 
 from os.path import splitext, basename, isfile
-from operator import itemgetter
 from random import shuffle
 from enigma import eListboxPythonMultiContent, BT_SCALE, RT_VALIGN_TOP, RT_VALIGN_CENTER, RT_VALIGN_BOTTOM
 from Components.config import config
@@ -38,7 +37,7 @@ class YampPlayList(MenuList):
 		MenuList.__init__(self, [], enableWrapAround, eListboxPythonMultiContent)
 		self.setItemLayout(((1, 1), (1, 1)), [])
 		self.currPlaying = -1
-		self.oldCurrPlaying = -1  # !!!lokale Icons??
+		self.oldCurrPlaying = -1
 		self.iconsPlayState = [
 			LoadPixmap(resolveFilename(SCOPE_CURRENT_SKIN, "skin_default/icons/ico_mp_play.png")),
 			LoadPixmap(resolveFilename(SCOPE_CURRENT_SKIN, "skin_default/icons/ico_mp_pause.png")),
@@ -93,7 +92,7 @@ class YampPlayList(MenuList):
 				else:
 					res.append((eListboxPythonMultiContent.TYPE_TEXT, self.itemPosXno, self.myItemPosY, self.myItemWidthNo, self.myItemHeight, 0, self.alignVert, text, notAvailableColor))
 			except Exception as e:
-				LOG('YampPlayList: PlaylistEntryComponent: append with color: EXCEPT: + str(e)', 'err')
+				LOG('YampPlayList: PlaylistEntryComponent: append with color: EXCEPT: ' + str(e), 'err')
 		else:  # with icons
 			try:
 				if isfile(path):
@@ -144,13 +143,12 @@ class YampPlayList(MenuList):
 		self.shadowList.append(self.PlaylistEntryComponent(serviceref, STATE_NONE))
 
 	def insertService(self, index, serviceref):
+		if self.currPlaying >= index:
+			self.currPlaying += 1
 		self.shadowList.insert(index, self.PlaylistEntryComponent(serviceref, STATE_NONE))
 		self.list.insert(index, self.PlaylistEntryComponent(serviceref, STATE_NONE))
 
 	def deleteService(self, index):
-		currEntry = self.list[self.currPlaying]
-		currRef = self.getServiceRefList()[self.currPlaying]
-		currPath = currRef.getPath()
 		del self.shadowList[self.getShadowIndex(index)]
 		del self.list[index]  # this must be done AFTER deleting the shadowList entry, because the service to be deleted is searched for there!
 		if self.currPlaying >= index:
@@ -180,18 +178,8 @@ class YampPlayList(MenuList):
 	def updateList(self):
 		self.l.setList(self.list)
 
-	def getCurrentIndex(self):
-		try:  # try new MenuList funcionality if available (e.g. for OpenATV)
-			return MenuList.getCurrentIndex(self)
-		except Exception:
-			return self.currPlaying
-
-	def setCurrentIndex(self, index):
-		try:  # try new MenuList funcionality if available (e.g. for OpenATV)
-			MenuList.setCurrentIndex(self, index)
-		except Exception:
-			self.oldCurrPlaying = self.currPlaying
-			self.currPlaying = index
+	def getPlayingIndex(self):  # getCurrentIndex() is the selected entry
+		return self.currPlaying
 
 	def getServiceRefList(self):
 		return [x[0] for x in self.list]
@@ -199,58 +187,40 @@ class YampPlayList(MenuList):
 	def __len__(self):
 		return len(self.list)
 
+	def restoreEntry(self, currEntry):  # find the playing title again, its entry has the play icon
+		if currEntry:
+			currPath = currEntry[0].getPath()
+			paths = [x[0].getPath() for x in self.list]
+			index = next((i for i, x in enumerate(self.list) if x is currEntry), paths.index(currPath) if currPath in paths else -1)
+			if index >= 0:
+				self.list[index] = currEntry
+				self.currPlaying = index
+				self.oldCurrPlaying = -1
+				self.moveToIndex(index)
+		self.updateList()
+
 	def shuffleList(self):
-		currEntry = self.list[self.currPlaying]
-		currRef = self.getServiceRefList()[self.currPlaying]
-		currPath = currRef.getPath()
-		self.lastSearchSuccess = 0
 		if self.isShuffeled:
-			self.list = self.shadowList[:]
-		else:
+			self.sortList(0)
+		elif self.list:
+			currEntry = self.list[self.currPlaying] if 0 <= self.currPlaying < len(self.list) else None
 			shuffle(self.list)
 			self.sortMode = 0
-		index = 0
-		for x in self.getServiceRefList():
-			if x.getPath() == currPath:
-				self.currPlaying = index
-				self.oldCurrPlaying = -1
-				self.list[index] = currEntry
-				self.moveToIndex(index)
-				break
-			index += 1
-		self.updateList()
-		self.isShuffeled = not self.isShuffeled
+			self.lastSearchSuccess = 0
+			self.isShuffeled = True
+			self.restoreEntry(currEntry)
 
 	def sortList(self, mode):  # 0: unsorted, 1: A-Z, 2: Z-A
-		if self.currPlaying >= len(self.list):
-			self.currPlaying = len(self.list) - 1
-		if self.currPlaying < 0:
-			self.currPlaying = 0
-		currEntry = self.list[self.currPlaying]
-		currRef = self.getServiceRefList()[self.currPlaying]
-		currPath = currRef.getPath()
-		self.lastSearchSuccess = 0
-		if mode == 0:
-			self.isShuffeled = True  # restore shadow list
-			self.shuffleList()
-		elif mode == 1:
-			self.list.sort(key=itemgetter(1))
+		if self.list:
+			currEntry = self.list[self.currPlaying] if 0 <= self.currPlaying < len(self.list) else None
+			if mode == 0:
+				self.list = self.shadowList[:]
+			else:
+				self.list.sort(key=lambda x: x[1][7].casefold(), reverse=mode == 2)
+			self.sortMode = mode
+			self.lastSearchSuccess = 0
 			self.isShuffeled = False
-		elif mode == 2:
-			self.list.sort(key=itemgetter(1), reverse=True)
-			self.isShuffeled = False
-		self.sortMode = mode
-		LOG('YampPlayList: sortList: sort: EXCEPT', 'err')
-		index = 0
-		for x in self.getServiceRefList():
-			if x.getPath() == currPath:
-				self.currPlaying = index
-				self.oldCurrPlaying = -1
-				self.list[index] = currEntry
-				self.moveToIndex(index)
-				break
-			index += 1
-		self.updateList()
+			self.restoreEntry(currEntry)
 
 	def searchList(self, text):
 		try:
@@ -275,69 +245,41 @@ class YampPlayList(MenuList):
 		return self.sortMode
 
 	def getShadowIndex(self, index):
-		shadowIndex = index
 		if self.isShuffeled or self.sortMode > 0:
-			currRef = self.getServiceRefList()[index]
-			currPath = currRef.getPath()
-			shadowIndex = 0
-			for x in self.getShadowRefList():
-				if x.getPath() == currPath:
-					break
-				shadowIndex += 1
-		return shadowIndex
-
-	def getShadowRefList(self):
-		return [x[0] for x in self.shadowList]
+			currPath = self.list[index][0].getPath()
+			index = [x[0].getPath() for x in self.shadowList].index(currPath)
+		return index
 
 	def moveEntryUpMul(self, index, number, wrap):
-		for i in range(0, number):
+		for i in range(number):
 			index = self.moveEntryUp(index, wrap)
 
 	def moveEntryUp(self, index, wrap):
 		lastIndex = len(self.list) - 1
-		if index == 0:  # first entry
-			newIndex = lastIndex if wrap else index
-		else:
-			newIndex = index - 1
-		elem = self.list.pop(index)
-		self.list.insert(newIndex, elem)
-		self.moveToIndex(newIndex)
-		if self.currPlaying == index:  # move current playing
-			self.currPlaying = newIndex
-		elif self.currPlaying == index - 1:  # move across current playing
-			if wrap and newIndex == lastIndex:
-				self.currPlaying -= 1
-			else:
-				self.currPlaying += 1
-		elif newIndex == lastIndex:  # title was wrapped
-			self.currPlaying -= 1
-		if not self.isShuffeled:
-			elem = self.shadowList.pop(index)
-			self.shadowList.insert(index - 1, elem)
-		return newIndex
+		return self.moveEntry(index, index - 1 if index > 0 else lastIndex if wrap else 0)
 
 	def moveEntryDownMul(self, index, number, wrap):
-		for i in range(0, number):
+		for i in range(number):
 			index = self.moveEntryDown(index, wrap)
 
 	def moveEntryDown(self, index, wrap):
-		if index == len(self.list) - 1:  # last entry
-			newIndex = 0 if wrap else index
-		else:
-			newIndex = index + 1
-		elem = self.list.pop(index)
-		self.list.insert(newIndex, elem)
+		lastIndex = len(self.list) - 1
+		return self.moveEntry(index, index + 1 if index < lastIndex else 0 if wrap else lastIndex)
+
+	def moveEntry(self, index, newIndex):
+		self.list.insert(newIndex, self.list.pop(index))
+		if not self.isShuffeled and self.sortMode == 0:
+			self.shadowList.insert(newIndex, self.shadowList.pop(index))
+		self.currPlaying = self.getMovedIndex(self.currPlaying, index, newIndex)
+		self.oldCurrPlaying = self.getMovedIndex(self.oldCurrPlaying, index, newIndex)
 		self.moveToIndex(newIndex)
-		if self.currPlaying == index:  # move current playing
-			self.currPlaying = newIndex
-		elif self.currPlaying == index + 1:  # move across current playing
-			if wrap and newIndex == 0:
-				self.currPlaying += 1
-			else:
-				self.currPlaying -= 1
-		elif newIndex == 0:  # title was wrapped
-			self.currPlaying += 1
-		if not self.isShuffeled:
-			elem = self.shadowList.pop(index)
-			self.shadowList.insert(index + 1, elem)
 		return newIndex
+
+	def getMovedIndex(self, position, index, newIndex):  # where is the entry of position after the move
+		if position == index:
+			position = newIndex
+		elif index < position <= newIndex:
+			position -= 1
+		elif newIndex <= position < index:
+			position += 1
+		return position

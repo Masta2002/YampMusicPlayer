@@ -20,14 +20,15 @@
 #######################################################################
 
 from os import listdir, rename
-from os.path import exists
+from os.path import isdir, join
 from random import shuffle
+from shutil import copyfile
 from enigma import ePicLoad, eTimer
 from Components.AVSwitch import AVSwitch
 from Components.config import config
 from Components.Pixmap import Pixmap
 from Tools.LoadPixmap import LoadPixmap
-from .YampGlobals import yampDir
+from .YampGlobals import COVER_EXTENSIONS, yampDir
 from .myLogger import LOG
 
 # The following class provides methods for showing coverart pictures
@@ -38,10 +39,10 @@ class YampCoverArtPixmap(Pixmap):
 		Pixmap.__init__(self)
 		self.coverArtFilename = ""
 		self.picload = ePicLoad()
-		if exists("/var/lib/dpkg/status"):
-			self.picload_conn = self.picload.PictureData.connect(self.paintCoverArtPixmapCB)
-		else:
-			self.picload.PictureData.get().append(self.paintCoverArtPixmapCB)
+		self.picload.PictureData.get().append(self.paintCoverArtPixmapCB)
+
+	def preWidgetRemove(self, instance):  # the callback would keep this object and its pictures in the memory
+		self.picload.PictureData.get().remove(self.paintCoverArtPixmapCB)
 
 	def applySkin(self, desktop, screen):
 		self.noCoverFile = None
@@ -51,7 +52,7 @@ class YampCoverArtPixmap(Pixmap):
 					self.noCoverFile = value
 					break
 		if self.noCoverFile is None:
-			self.noCoverFile = yampDir + "common/no_coverArt.png"  # !!images
+			self.noCoverFile = yampDir + "common/no_coverArt.png"
 		self.noCoverPixmap = LoadPixmap(self.noCoverFile)
 		return Pixmap.applySkin(self, desktop, screen)
 
@@ -62,6 +63,8 @@ class YampCoverArtPixmap(Pixmap):
 		self.picload.setPara((self.instance.size().width(), self.instance.size().height(), sc[0], sc[1], False, 1, "#00000000"))
 
 	def paintCoverArtPixmapCB(self, picInfo=None):
+		if not self.instance:
+			return
 		ptr = self.picload.getData()
 		if ptr is not None:
 			LOG('YampCoverArtPixmap: paintCoverArtPixmapCB: ptr = ok', 'all')
@@ -90,22 +93,12 @@ class YampCoverArtPixmap(Pixmap):
 		return self.coverArtFilename
 
 	def copyCover(self):
-		# copy cover to unique location for third party apps, use 8192 byte chunks
-		coverfile = self.coverArtFilename
-		if not coverfile:
-			coverfile = yampDir + "common/no_coverArt.png"  # !!images
-		if exists(coverfile):
-			try:
-				with open(coverfile, 'rb') as fsrc:
-					with open("/tmp/.cover", 'wb') as fdst:
-						buf = fsrc.read(8192)
-						while len(buf) > 0:
-							fdst.write(buf)
-							buf = fsrc.read(8192)
-			except OSError as e:
-				LOG('YampScreenSaver: setList: EXCEPT', 'err')
-		else:
-			LOG('YampScreenSaver: setList: File not found: "%s"' % coverfile, 'fn')
+		# copy cover to unique location for third party apps
+		try:
+			copyfile(self.coverArtFilename or join(yampDir, "common/no_coverArt.png"), "/tmp/.cover")
+		except OSError as e:
+			LOG('YampCoverArtPixmap: copyCover: EXCEPT: %s' % (str(e)), 'err')
+
 
 # The following class provides methods for showing screen saver slides
 
@@ -120,8 +113,14 @@ class YampScreenSaver(Pixmap):
 		self.decodeFinished = True
 		self.slideList = []
 		self.slideIndex = self.displayIndex = 9
-		self.currPic = self.currPicSav = []
+		self.currPic = []
 		self.displayPtr = None
+		self.shownow = False
+
+	def preWidgetRemove(self, instance):  # the callbacks would keep this object and its pictures in the memory
+		self.checkDecodeTimer.stop()
+		self.checkDecodeTimer.callback.remove(self.decodeTimerTimout)
+		self.picload.PictureData.get().remove(self.finish_decode)
 
 	def setList(self, slideList, slideIndex, showImmediate):
 		self.slideList = slideList
@@ -131,14 +130,8 @@ class YampScreenSaver(Pixmap):
 		if self.slideIndex < 0:
 			self.slideIndex = 0
 		self.currPic = []
-		self.currPicSav = []
 		self.shownow = showImmediate
-		self.displayIndex = slideIndex
-		try:
-			sc = AVSwitch().getFramebufferScale()
-		except Exception:
-			LOG('YampScreenSaver: setList: getFramebufferScale: EXCEPT', 'err')
-
+		self.displayIndex = self.slideIndex
 		# 0=Width 1=Height 2=Aspect 3=use_cache 4=resize_type 5=Background(#AARRGGBB)
 		try:
 			self.picload.setPara((self.instance.size().width(), self.instance.size().height(), 1, 1, False, 0, "#00222222"))
@@ -154,25 +147,34 @@ class YampScreenSaver(Pixmap):
 			return
 		self.decodeFinished = False
 		self.currPic = []
-		if len(self.slideList) < 1:
+		if not self.slideList:
 			self.checkAddSlide()
-			return
 		try:
 			self.picload.startDecode(self.slideList[self.slideIndex])
 			self.checkDecodeTimer.start(9000, True)
 		except Exception:
 			LOG('YampScreenSaver: start decode END: EXCEPT: self.slideIndex: %d ' % (self.slideIndex), 'err')
+			self.decodeFinished = True
 
 	def decodeTimerTimout(self):
-		self.slideList.pop(self.slideIndex)
-		self.next()  # correction slideindex only
+		LOG('YampScreenSaver: decodeTimerTimout: %s' % (self.slideList[self.slideIndex]), 'err')
+		self.removeUndecoded()
 		self.showNextPic()
+
+	def removeUndecoded(self):
+		self.slideList.pop(self.slideIndex)
+		if self.slideIndex >= len(self.slideList):
+			self.slideIndex = 0
 		self.decodeFinished = True
+		if len(self.slideList) < 2:
+			self.checkAddSlide()
 
 	def finish_decode(self, picInfo=""):
-		if self.checkDecodeTimer.isActive():
-			self.checkDecodeTimer.stop()
-		self.checkSlide()
+		self.checkDecodeTimer.stop()
+		if self.instance and self.slideList:
+			self.checkSlide()
+			self.decodeFinished = True
+			self.showPic()
 		self.decodeFinished = True
 
 	def showPic(self):
@@ -226,86 +228,48 @@ class YampScreenSaver(Pixmap):
 	def getShownSlides(self):
 		return self.slideList[:self.displayIndex + 1] if self.slideList else []
 
-	def removeCurrentSlide(self):
-		if len(self.slideList) > 1:
-			try:
-				index = self.displayIndex
-				self.showNextPic()
-				self.slideList.pop(index)
-			except Exception:
-				pass
-
 	def removeSlide(self, slidepath):
-		try:
-			if len(self.slideList) > 1:
-				self.showNextPic()
-				self.slideList.remove(slidepath)
-		except Exception:
-			LOG('PixMaps removeSlide: EXCEPT', 'err')
-
-	def getLen(self):
-		return len(self.slideList)
+		if len(self.slideList) > 1 and slidepath in self.slideList:
+			self.showNextPic()
+			index = self.slideList.index(slidepath)
+			self.slideList.pop(index)
+			if index < self.slideIndex:
+				self.slideIndex -= 1
+			if index < self.displayIndex:
+				self.displayIndex -= 1
+			if self.currPic and index < self.currPic[1]:
+				self.currPic[1] -= 1
 
 	def __len__(self):
-		try:
-			return len(self.slideList)
-		except Exception:
-			return 0
+		return len(self.slideList)
 
-	def checkAddSlide(self):
+	def checkAddSlide(self):  # fill up to two pictures, the slideshow needs them
+		mode = config.plugins.yampmusicplayer.screenSaverMode.value
+		addPaths = [join(yampDir, "saver")] if mode in ("artwork", "custom", "artworkCustom") else []
+		if mode == "artwork":
+			addPaths.insert(0, join(config.plugins.yampmusicplayer.screenSaverArtworkPath.value, "Default"))
+		for addPath in addPaths:
+			if len(self.slideList) < 2 and isdir(addPath):
+				pictures = [join(addPath, x) for x in listdir(addPath) if x.lower().endswith(COVER_EXTENSIONS)]
+				pictures = [x for x in pictures if x not in self.slideList]
+				shuffle(pictures)
+				self.slideList += pictures[:2 - len(self.slideList)]
 		if len(self.slideList) < 2:
-			addPath = ''
-			conf = config.plugins.yampmusicplayer.screenSaverMode.value
-			if conf == 'artwork':
-				addPath = config.plugins.yampmusicplayer.screenSaverArtworkPath.value + 'Default/'
-				if not exists(addPath):
-					addPath = yampDir + "saver/"
-			elif conf in ('custom', 'artworkCustom'):
-				addPath = yampDir + "saver/"
-			addList = []
-			if exists(addPath):
-				for filename in listdir(addPath):
-					addList.append(addPath + filename)
-			lenAdd = len(addList)
-			if lenAdd > 1:
-				shuffle(addList)
-				if addList[0] in self.slideList:
-					self.slideList.append(addList[1])
-				else:
-					self.slideList.append(addList[0])
-				if len(self.slideList) < 2:
-					if addList[0] in self.slideList:
-						self.slideList.append(addList[1])
-					else:
-						self.slideList.append(addList[0])
-			elif lenAdd > 0 and addList[0] not in self.slideList:
-				self.slideList.append(addList[0])
-			if len(self.slideList) < 2:
-				self.slideList.append(yampDir + "saverblank/black.png")
+			self.slideList.append(join(yampDir, "saverblank/black.png"))
 
 	def checkSlide(self):
-		if len(self.slideList) == 0:
-			self.checkAddSlide()
-			return
 		ptr = self.picload.getData()
 		if ptr is not None:
-			self.currPic.append(ptr)
-			self.currPic.append(self.slideIndex)
-			self.currPicSav = self.currPic
-		else:
-			self.currPic = self.currPicSav
-			rename(self.slideList[self.slideIndex], self.slideList[self.slideIndex] + '_corrupt')
-			self.slideList.pop(self.slideIndex)
-		self.decodeFinished = True
-		try:
+			self.currPic = [ptr, self.slideIndex]
 			if len(self.slideList) < 2:
+				self.checkAddSlide()
+		else:
+			slide = self.slideList[self.slideIndex]
+			LOG('YampScreenSaver: checkSlide: not a picture: %s' % (slide), 'err')
+			if slide.startswith(config.plugins.yampmusicplayer.screenSaverArtworkPath.value):  # never rename the pictures of the user
 				try:
-					self.checkAddSlide()
-				except Exception:
-					LOG('YampScreenSaver: checkSlide: checkAddSlide: EXCEPText1', 'err')
-		except Exception:
-			LOG('YampScreenSaver: checkSlide: add black: EXCEPT2', 'err')
-		try:
-			self.showPic()
-		except Exception:
-			LOG('YampScreenSaver: finish_decode: show pic: EXCEPT', 'err')
+					rename(slide, slide + '_corrupt')
+				except OSError as e:
+					LOG('YampScreenSaver: checkSlide: rename: EXCEPT: %s' % (str(e)), 'err')
+			self.removeUndecoded()
+			self.start_decode()
