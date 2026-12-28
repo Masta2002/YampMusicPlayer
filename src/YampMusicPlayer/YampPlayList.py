@@ -22,55 +22,21 @@
 from os.path import splitext, basename, isfile
 from operator import itemgetter
 from random import shuffle
-from enigma import getDesktop, eListboxPythonMultiContent, BT_SCALE, RT_VALIGN_TOP, RT_VALIGN_CENTER, RT_VALIGN_BOTTOM
+from enigma import eListboxPythonMultiContent, BT_SCALE, RT_VALIGN_TOP, RT_VALIGN_CENTER, RT_VALIGN_BOTTOM
 from Components.config import config
 from Components.GUIComponent import GUIComponent
 from Components.MenuList import MenuList
 from Tools.Directories import SCOPE_CURRENT_SKIN, resolveFilename
 from Tools.LoadPixmap import LoadPixmap
-from skin import parseFont, parsePosition, parseSize
-from .YampGlobals import yampDir, EXTENSIONS, STATE_STOP, STATE_NONE, STATE_PLAY, STATE_PAUSE
+from .YampGlobals import EXTENSIONS, STATE_STOP, STATE_NONE, STATE_PLAY, STATE_PAUSE
+from .YampSkin import getSkinFile, YampListSkin
 from .myLogger import LOG
 
 
 class YampPlayList(MenuList):
 	def __init__(self, enableWrapAround=True):
 		MenuList.__init__(self, [], enableWrapAround, eListboxPythonMultiContent)
-		self.currentPngPath = yampDir + 'skins/' + config.plugins.yampmusicplayer.yampSkin.value + '/filelist/'
-		if getDesktop(0).size().width() > 1280:  # FHD
-			self.itemFont = parseFont("Regular;28", ((1, 1), (1, 1)))
-			self.myItemWidth = 795
-			self.myItemHeight = 45
-			self.myItemPosX = 85
-			self.myItemPosY = 0
-			self.itemPosXno = 45
-			self.myItemWidthNo = 835
-			self.alignVert = RT_VALIGN_CENTER
-			self.iconPosX = 40
-			self.iconPosY = 7
-			self.iconSizeX = 30
-			self.iconSizeY = 30
-			self.iconPlayPosX = 6
-			self.iconPlayPosY = 10
-			self.iconPlaySizeX = 25
-			self.iconPlaySizeY = 25
-		else:
-			self.itemFont = parseFont("Regular;18", ((1, 1), (1, 1)))
-			self.myItemWidth = 520
-			self.myItemHeight = 25
-			self.myItemPosX = 45
-			self.myItemPosY = 1
-			self.itemPosXno = 25
-			self.myItemWidthNo = 560
-			self.alignVert = RT_VALIGN_CENTER
-			self.iconPosX = 5
-			self.iconPosY = 3
-			self.iconSizeX = 16
-			self.iconSizeY = 16
-			self.iconPlayPosX = 2
-			self.iconPlayPosY = 4
-			self.iconPlaySizeX = 16
-			self.iconPlaySizeY = 16
+		self.setItemLayout(((1, 1), (1, 1)), [])
 		self.currPlaying = -1
 		self.oldCurrPlaying = -1  # !!!lokale Icons??
 		self.iconsPlayState = [
@@ -84,67 +50,29 @@ class YampPlayList(MenuList):
 		self.lastSearch = ''
 		self.lastSearchSuccess = 0
 
+	def setItemLayout(self, scale, skinAttributes):
+		itemSkin = YampListSkin(scale,
+			{"itemFont": "Regular;28", "itemPos": "85,0", "itemSize": "795,45", "itemHeight": "", "itemPosXNoIcon": "45", "itemWidthNoIcon": "835", "itemVAlign": "center", "iconPos": "40,7", "iconSize": "30,30", "iconPlayPos": "6,10", "iconPlaySize": "25,25"},
+			{"itemFont": "Regular;18", "itemPos": "45,1", "itemSize": "520,25", "itemHeight": "", "itemPosXNoIcon": "25", "itemWidthNoIcon": "560", "itemVAlign": "center", "iconPos": "5,3", "iconSize": "16,16", "iconPlayPos": "2,4", "iconPlaySize": "16,16"})
+		others = itemSkin.takeAttributes(skinAttributes, {"iconFilePos": "iconPos"})  # for compatibility with old version
+		self.itemFont = itemSkin.getFont("itemFont")
+		self.myItemPosX, self.myItemPosY = itemSkin.getPair("itemPos")
+		self.myItemWidth, self.myItemHeight = itemSkin.getPair("itemSize")
+		if itemSkin.values["itemHeight"]:  # for compatibility with old versions
+			self.myItemHeight = itemSkin.getY("itemHeight")
+		self.itemPosXno = itemSkin.getX("itemPosXNoIcon")
+		self.myItemWidthNo = itemSkin.getX("itemWidthNoIcon")
+		self.alignVert = {"top": RT_VALIGN_TOP, "bottom": RT_VALIGN_BOTTOM}.get(itemSkin.values["itemVAlign"].lower(), RT_VALIGN_CENTER)
+		self.iconPosX, self.iconPosY = itemSkin.getPair("iconPos")
+		self.iconSizeX, self.iconSizeY = itemSkin.getPair("iconSize")
+		self.iconPlayPosX, self.iconPlayPosY = itemSkin.getPair("iconPlayPos")
+		self.iconPlaySizeX, self.iconPlaySizeY = itemSkin.getPair("iconPlaySize")
+		self.l.setFont(0, self.itemFont)
+		self.l.setItemHeight(self.myItemHeight)
+		return others
+
 	def applySkin(self, desktop, parent):
-		attribs = []
-		self.iconFilePos = parsePosition("25,3", ((1, 1), (1, 1)))
-		if self.skinAttributes is not None:
-			try:
-				for (attrib, value) in self.skinAttributes:
-					if attrib == "itemPos":
-						pos = parsePosition(value, ((1, 1), (1, 1)))
-						self.myItemPosX = pos.x()
-						self.myItemPosY = pos.y()
-					elif attrib == "itemPosXNoIcon":
-						self.itemPosXno = int(value)
-					elif attrib == "itemHeight":  # for compatibility with old versions
-						self.myItemHeight = int(value)
-					elif attrib == "itemSize":
-						size = parseSize(value, ((1, 1), (1, 1)))
-						self.myItemWidth = size.width()
-						self.myItemHeight = size.height()
-					elif attrib == "itemWidthNoIcon":
-						self.myItemWidthNo = int(value)
-					elif attrib == "itemVAlign":
-						if value.lower() == 'top':
-							self.alignVert = RT_VALIGN_TOP
-						elif value.lower() == 'bottom':
-							self.alignVert = RT_VALIGN_BOTTOM
-						else:
-							self.alignVert = RT_VALIGN_CENTER
-					elif attrib == "iconSize":
-						size = parseSize(value, ((1, 1), (1, 1)))
-						self.iconSizeX = size.width()
-						self.iconSizeY = size.height()
-					elif attrib == "iconPos" or attrib == "iconFilePos":  # for compatibility with old version
-						pos = parsePosition(value, ((1, 1), (1, 1)))
-						self.iconPosX = pos.x()
-						self.iconPosY = pos.y()
-					elif attrib == "iconPlaySize":
-						size = parseSize(value, ((1, 1), (1, 1)))
-						self.iconPlaySizeX = size.width()
-						self.iconPlaySizeY = size.height()
-					elif attrib == "iconPlayPos":
-						pos = parsePosition(value, ((1, 1), (1, 1)))
-						self.iconPlayPosX = pos.x()
-						self.iconPlayPosY = pos.y()
-					elif attrib == "itemFont":
-						self.itemFont = parseFont(value, ((1, 1), (1, 1)))
-					else:
-						attribs.append((attrib, value))
-			except Exception as e:
-				LOG('YampPlayList: applySkin: EXCEPT: ' + str(e), 'err')
-		try:
-			self.l.setFont(0, self.itemFont)
-		except Exception:
-			LOG('YampPlayList: applySkin: setFont   EXCEPT', 'err')
-		try:
-			self.l.setItemHeight(self.myItemHeight)
-		except Exception:
-			LOG('YampPlayList: applySkin: setHeight   EXCEPT', 'err')
-		try:
-			self.skinAttributes = attribs
-		except Exception:
-			LOG('YampPlayList: applySkin: SetskinAttributes   EXCEPT', 'err')
+		self.skinAttributes = self.setItemLayout(parent.scale, self.skinAttributes)
 		return GUIComponent.applySkin(self, desktop, parent)
 
 	def PlaylistEntryComponent(self, serviceref, state):
@@ -177,7 +105,7 @@ class YampPlayList(MenuList):
 			png = None
 			extension = path.rsplit('.', 1)[-1].lower()
 			if extension in EXTENSIONS:
-				png = LoadPixmap(self.currentPngPath + EXTENSIONS[extension] + '.png')
+				png = LoadPixmap(getSkinFile(f"filelist/{EXTENSIONS[extension]}.png"))
 			if png is not None:
 				try:
 					res.append((eListboxPythonMultiContent.TYPE_PIXMAP_ALPHABLEND, self.iconPosX, self.iconPosY, self.iconSizeX, self.iconSizeY, png, None, None, BT_SCALE))

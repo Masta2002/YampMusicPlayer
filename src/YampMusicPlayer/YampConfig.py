@@ -19,19 +19,17 @@
 #
 #######################################################################
 
-from os.path import join, exists, isfile
-from enigma import eTimer, getDesktop
+from enigma import eTimer
 from Components.ActionMap import ActionMap
 from Components.config import config, getConfigListEntry, configfile
 from Components.ConfigList import ConfigListScreen
 from Components.FileList import FileList
 from Components.Label import Label
-from Screens.ChoiceBox import ChoiceBox
 from Screens.MessageBox import MessageBox
 from Screens.Screen import Screen
 from .YampFileFunctions import readCustomCoverSize, writeVTIRunningRenderer, readRcButtonTexts
 from .YampBoxDisplay import YampLCDRunningScreenV33, YampLCDScreenV33
-from .YampGlobals import yampDir
+from .YampSkin import getSkinFile, isHdSkin, readSkin
 from .myLogger import LOG
 from . import _
 
@@ -42,19 +40,9 @@ class YampConfigScreenV33(Screen, ConfigListScreen):
 
 	def __init__(self, session, parent, videoPreviewOnPar):
 		Screen.__init__(self, session)
-		xmlfile = join(yampDir, "skins", config.plugins.yampmusicplayer.yampSkin.value, "YampConfig.xml")
-		if not exists(xmlfile):
-			LOG('YampConfigScreenV33: __init__: File not found: "%s"' % xmlfile, 'err')
-			return
-		with open(xmlfile, 'r') as f:
-			self.skin = f.read()
+		self.skin = readSkin("YampConfig.xml")
 		self.parent = parent
 		self.videoPreviewOn = videoPreviewOnPar
-		if getDesktop(0).size().width() > 1280:
-			WIDTH = 151
-		else:
-			WIDTH = 130
-		EMPTYLINE = "".ljust(WIDTH, " ")
 		dummy1, self.txtRcPvrVideo, txtBouq = readRcButtonTexts()
 		self.list = []
 		self.callingKeyLeft = False
@@ -104,7 +92,6 @@ class YampConfigScreenV33(Screen, ConfigListScreen):
 				self["config"].onSelectionChanged.append(self.selectionChanged)
 		except Exception:
 			LOG('YampConfigScreen: init: EXCEPT', 'err')
-		self.skinFaultcustom = self.skinFaultfhdCustom = False
 		config.plugins.yampmusicplayer.lcdTextLeftMin.value = 6  # text position x
 		config.plugins.yampmusicplayer.lcdTextTopMin.value = 5  # text position y
 
@@ -113,16 +100,6 @@ class YampConfigScreenV33(Screen, ConfigListScreen):
 		self["textBouquet"].setText(txtBouq)
 		self.showHidePig(self.videoPreviewOn)
 		self.startTimer.start(250, True)
-		# remove custom skin options where Yamp.xml is missing
-		skinPath = join(yampDir, 'skins/')
-		if not isfile(skinPath + 'custom/Yamp.xml'):
-			self.deleteSkinOption('custom')
-		if not isfile(skinPath + 'fhdCustom/Yamp.xml'):
-			self.deleteSkinOption('fhdCustom')
-		if not isfile(skinPath + 'customDreamOS/Yamp.xml'):
-			self.deleteSkinOption('customDreamOS')
-		if not isfile(skinPath + 'fhdCustomDreamOS/Yamp.xml'):
-			self.deleteSkinOption('fhdCustomDreamOS')
 
 	def startActions(self):
 		self.updateLCDText(TEXTLCD, 1)
@@ -140,36 +117,9 @@ class YampConfigScreenV33(Screen, ConfigListScreen):
 		ConfigListScreen.keyRight(self)
 
 	def msgWriteLcdFilesFailed(self, which):
-		filename = join(yampDir, "skins", config.plugins.yampmusicplayer.yampSkin.value, which)
+		filename = getSkinFile(which)
 		msg = _('Box display configuration file\n\n%s\n\ncould not be written!\n\nWrite protected? Wrong format?\n\nIf not corrected, changes will be lost...') % (filename)
 		self.session.open(MessageBox, msg, type=MessageBox.TYPE_ERROR, timeout=30)
-
-	def checkValidSkin(self):
-		newSkin = failed = ''
-		newSkin = config.plugins.yampmusicplayer.yampSkin.value
-		failed, oldCustom = self.parent.checkSkinFiles(newSkin)
-		if ('Yamp.xml' in failed) and ('custom' in newSkin.lower()):  # custom skin,Yamp.xml missing: Custom not existing, no message, just deactivate
-			return newSkin, failed
-		if failed:
-			try:
-				msg = _('Skin <%s> not possible, as\n\n%s\n\n(and maybe more) is missing\n\nSkin is disabled now! To enable it again, Yamp has to be restarted') % (self.parent.getSkinName(newSkin), failed)
-				self.session.open(MessageBox, msg, type=MessageBox.TYPE_INFO, timeout=30)
-			except Exception:
-				LOG('YampConfigScreen: checkValidSkin: MessageBox EXCEPT', 'err')
-		elif oldCustom:
-			try:
-				msg = _('This custom skin most likely has been copied from an old version, and probably is not up-to-date.\n\nIt is recommended to switch to a standard skin and check and revise the custom skin (compare it with the accordingstandard skin)!')
-				self.session.open(MessageBox, msg, type=MessageBox.TYPE_INFO, timeout=30)
-			except Exception:
-				LOG('YampConfigScreen: checkValidSkin: MessageBox EXCEPT', 'err')
-		return newSkin, failed
-
-	def deleteSkinOption(self, skin):
-		skinChoices = config.plugins.yampmusicplayer.yampSkin.choices.choices
-		for skinValue in skinChoices:
-			if skinValue[0] == skin:
-				skinChoices.remove((skinValue[0], skinValue[1]))
-				self["config"].l.invalidate()  # refresh configlist after remove skinoption
 
 	def getCustomCoverSize(self):
 		customCoverSize = 0
@@ -185,7 +135,7 @@ class YampConfigScreenV33(Screen, ConfigListScreen):
 
 	def buildConfig(self):
 		self.list = []
-		WIDTH = 151 if getDesktop(0).size().width() > 1280 else 130
+		WIDTH = 130 if isHdSkin() else 151
 		EMPTYLINE = "".ljust(WIDTH, " ")
 
 		# General Adjustments
@@ -456,7 +406,7 @@ class YampConfigScreenV33(Screen, ConfigListScreen):
 			if currSelection == self.confSepGen:
 				self["help"].setText(_("More help is available at\n\nwww.vuplus-support.org/wbb4\n and\nboard.newnigma2.to/wbb4/\n\njust search for Yamp.\n\nA manual is available there for download also, and 'Frequently Asked Questions' (FAQ).\nPlease use it. :-)\n\nHave fun!\n\n@AlfredENeumann & @ekremtt"))
 			elif currSelection == self.confSkin:
-				self["help"].setText(_("left-right:\n\nselect used skin\n\nif custom skin is selected and there is an error in the skin (Yamp starts with black screen, no reaction on keys), delete or rename any file in /usr/lib/enigma2/python/Plugins/Extensions/YampMusicPlayer/skins/custom or .../fhdCustom, and it will automatically change back to the default screen on the next start"))
+				self["help"].setText(_("left-right:\n\nselect used skin\n\nif custom skin is selected and there is an error in the skin (Yamp starts with black screen, no reaction on keys), delete or rename the file Yamp.xml in /usr/lib/enigma2/python/Plugins/Extensions/YampMusicPlayer/skins/custom or .../fhdCustom, and it will automatically change back to the standard skin after the next restart of Enigma2"))
 			elif currSelection == self.confDbPath:
 				self["help"].setText(_("ok:\n\n opens filebrowser to select database path\n\nrecommended: /media/usb/Yamp/DB\n\ndefault: /media/hdd"))
 			elif currSelection == self.confMusicPath:
@@ -931,8 +881,6 @@ class YampConfigScreenV33(Screen, ConfigListScreen):
 		except Exception as e:
 			LOG('YampConfigScreen: keyGreen: EXCEPT save: %s' % (str(e)), 'err')
 		skinChanged = self.previousSkin != config.plugins.yampmusicplayer.yampSkin.value
-		if ('fhd' in config.plugins.yampmusicplayer.yampSkin.value) or ('TV' in config.plugins.yampmusicplayer.yampSkin.value):
-			self.askTvon()
 		newModeCover = 'cover' in newLcdMode
 		oldModeCover = 'cover' in self.previousLcdMode
 		newModeText1 = newLcdMode == 'oneline' or newLcdMode == 'cover1'
@@ -957,32 +905,6 @@ class YampConfigScreenV33(Screen, ConfigListScreen):
 		lcdChanged = lcdModeChanged or lcdSizeChanged or lcdXmlChanged or lcdRunningChanged
 		dbPathChanged = self.previousDbPath != config.plugins.yampmusicplayer.databasePath.value
 		self.close(False, skinChanged, dbPathChanged, lcdChanged, lcdXmlChanged, lcdRunningChanged)
-
-	def askTvon(self):
-		if config.plugins.yampmusicplayer.yampShowTV.value == 'no':
-			choices = []
-			choices.append((_('no TV at all'), 'no'))
-			choices.append((_('Audio only on Start only'), 'AudioStart'))
-			choices.append((_('With picture on Start only'), 'AudioPicStart'))
-			choices.append((_('Audio always'), 'Audio'))
-			choices.append((_('With picture always'), 'AudioPic'))
-
-			self.session.openWithCallback(self.askTvonChoice, ChoiceBox, title=_('you selected a skin with video-preview\nPlease select if you want to switch on TV in preview window now:'), list=choices)
-
-	def askTvonChoice(self, choice):
-		if choice is not None:
-			try:
-				config.plugins.yampmusicplayer.yampShowTV.choices.choices = [
-				("no", _("no TV at all")),
-				("AudioStart", _("Audio only on Start only")),
-				("AudioPicStart", _("With picture on Start only")),
-				("Audio", _("Audio always")),
-				("AudioPic", _("With picture always")),
-				]
-			except Exception as e:
-				LOG('YampConfigScreen: askTvonChoice: setchoices: EXCEPT: ' + str(e), 'err')
-			config.plugins.yampmusicplayer.yampShowTV.value = choice[1]
-			config.plugins.yampmusicplayer.yampShowTV.save()
 
 	def keyBlue(self):
 		pass
@@ -1024,14 +946,6 @@ class YampConfigScreenV33(Screen, ConfigListScreen):
 		try:
 			actidx = self["config"].getCurrentIndex()
 
-			if selection == self.confSkin:
-				newSkin, failed = self.checkValidSkin()
-				if failed:
-					if self.callingKeyLeft:
-						ConfigListScreen.keyRight(self)
-					else:
-						ConfigListScreen.keyLeft(self)
-					self.deleteSkinOption(newSkin)
 			if selection == self.confModeLcd:
 				if config.plugins.yampmusicplayer.yampLcdMode.value == 'running':
 					if writeVTIRunningRenderer():
@@ -1051,7 +965,7 @@ class YampConfigScreenV33(Screen, ConfigListScreen):
 			LOG('YampConfigScreen: changedEntry: EXCEPT: ' + str(e), 'err')
 
 	def msgReadCoverSizeFromFileFailed(self):
-		filename = join(yampDir, "skins", config.plugins.yampmusicplayer.yampSkin.value, 'YampLCD.xml')
+		filename = getSkinFile("YampLCD.xml")
 		msg = _('Could not read cover size from\n\n%s\n\nWrong formatted?\n\nSelection of box-display size <custom> disabled.') % (filename)
 		self.session.open(MessageBox, msg, type=MessageBox.TYPE_ERROR, timeout=30)
 
@@ -1059,12 +973,7 @@ class YampConfigScreenV33(Screen, ConfigListScreen):
 class YampSelectPathScreenV33(Screen):
 	def __init__(self, session, initDir, text):
 		Screen.__init__(self, session)
-		xmlfile = join(yampDir, "skins", config.plugins.yampmusicplayer.yampSkin.value, "YampSelectPath.xml")
-		if not exists(xmlfile):
-			LOG('YampSelectPathScreenV33: __init__: File not found: "%s"' % xmlfile, 'err')
-			return
-		with open(xmlfile, 'r') as f:
-			self.skin = f.read()
+		self.skin = readSkin("YampSelectPath.xml")
 		inhibitDirs = ["/bin", "/boot", "/dev", "/etc", "/lib", "/proc", "/sbin", "/sys", "/usr", "/var"]
 		inhibitMounts = []
 		self["title"] = Label(_('YAMP Music Player - Select Path for %s') % (text))

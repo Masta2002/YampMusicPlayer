@@ -18,9 +18,9 @@
 # explicitely stated otherwise.
 #######################################################################
 
-from os.path import join, exists
+from os.path import exists
 from Components.config import config
-from .YampGlobals import yampDir
+from .YampSkin import getSkinFile
 from .myLogger import LOG
 
 OFFSETCOMMENT = 1700
@@ -28,7 +28,7 @@ OFFSETCOMMENT = 1700
 
 def writeLcdRunning():
 	try:
-		xmlfile = join(yampDir, "skins", config.plugins.yampmusicplayer.yampSkin.value, "YampLcdRunning.xml")
+		xmlfile = getSkinFile("YampLcdRunning.xml")
 		if not exists(xmlfile):
 			LOG('YampFileFunctions: writeLcdRunning: File not found: "%s"' % xmlfile, 'err')
 			return
@@ -50,7 +50,7 @@ def writeLcdRunning():
 		data = data[:posTop] + rep
 		rep = data[posFont:].replace(';' + fontSize, ';' + str(config.plugins.yampmusicplayer.lcdRunningFontSize.value), 1)
 		data = data[:posFont] + rep
-		with open(join(yampDir, "skins", config.plugins.yampmusicplayer.yampSkin.value, "YampLcdRunning.xml"), 'w') as f:
+		with open(getSkinFile("YampLcdRunning.xml"), 'w') as f:
 			f.write(data)
 		return 0
 	except Exception:
@@ -59,7 +59,7 @@ def writeLcdRunning():
 
 def writeLcd():
 	try:
-		xmlfile = join(yampDir, "skins", config.plugins.yampmusicplayer.yampSkin.value, "YampLCD.xml")
+		xmlfile = getSkinFile("YampLCD.xml")
 		if not exists(xmlfile):
 			LOG('YampFileFunctions: writeLcd: File not found: "%s"' % xmlfile, 'err')
 			return
@@ -98,7 +98,7 @@ def writeLcd():
 			newTextHeight2 = newTextHeight3 = 0
 			newText2PosY = newText3PosY = str(int(newLcdHeight) - 1)
 		else:
-			newTextHeight1 = newTextHeight2 = newTextHeight3 = (int(newLcdHeight) - 2 * textMinTop) / 3
+			newTextHeight1 = newTextHeight2 = newTextHeight3 = (int(newLcdHeight) - 2 * textMinTop) // 3
 			newText2PosY = str(newTextHeight1 + textMinTop)
 			newText3PosY = str(newTextHeight1 * 2 + textMinTop)
 		newTextHeight1 = str(newTextHeight1)
@@ -144,17 +144,17 @@ def writeLcd():
 		rep = data[posSizeCover:].replace(WidthCover + ',', newCoverSize + ',', 1)
 		rep = rep.replace(',' + HeightCover, ',' + newCoverSize, 1)
 		data = data[:posSizeCover] + rep
-		with open(join(yampDir, "skins", config.plugins.yampmusicplayer.yampSkin.value, "YampLCD.xml"), 'w') as f:
+		with open(getSkinFile("YampLCD.xml"), 'w') as f:
 			f.write(data)
 		return 0
 	except Exception as e:
-		print(f'=== writeLcd: EXCEPT writeLcd: {e}')
+		LOG(f'YampFileFunctions: writeLcd: EXCEPT: {e}', 'err')
 		return -1
 
 
 def writeVTIRunningRenderer():
 	try:
-		xmlfile = join(yampDir, "skins", config.plugins.yampmusicplayer.yampSkin.value, "YampLcdRunning.xml")
+		xmlfile = getSkinFile("YampLcdRunning.xml")
 		if not exists(xmlfile):
 			LOG('YampFileFunctions: writeVTIRunningRenderer: File not found: "%s"' % xmlfile, 'err')
 			return
@@ -163,7 +163,7 @@ def writeVTIRunningRenderer():
 		posRender = data.find('render=', OFFSETCOMMENT)
 		rep = data[posRender:].replace('="VRunningText"', '="RunningText"', 1)
 		data = data[:posRender] + rep
-		with open(join(yampDir, "skins", config.plugins.yampmusicplayer.yampSkin.value, "YampLcdRunning.xml"), 'w') as f:
+		with open(getSkinFile("YampLcdRunning.xml"), 'w') as f:
 			f.write(data)
 		return 0
 	except OSError:
@@ -172,7 +172,7 @@ def writeVTIRunningRenderer():
 
 def readCustomCoverSize():
 	try:
-		xmlfile = join(yampDir, "skins", config.plugins.yampmusicplayer.yampSkin.value, "YampLCD.xml")
+		xmlfile = getSkinFile("YampLCD.xml")
 		if not exists(xmlfile):
 			LOG('YampFileFunctions: readCustomCoverSize: File not found: "%s"' % xmlfile, 'err')
 			return

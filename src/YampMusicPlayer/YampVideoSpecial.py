@@ -21,7 +21,6 @@
 #
 #######################################################################
 
-from os.path import join, exists
 from enigma import eTimer
 from Components.ActionMap import ActionMap
 from Components.config import config
@@ -29,7 +28,8 @@ from Components.Label import Label
 from Components.Pixmap import Pixmap
 from Components.Sources.Boolean import Boolean
 from Screens.Screen import Screen
-from .YampGlobals import yampDir, STATE_STOP
+from .YampGlobals import STATE_STOP
+from .YampSkin import readSkin
 from .YampPixmaps import YampCoverArtPixmap
 from .YampBoxDisplay import YampLCDRunningScreenV33, YampLCDScreenV33
 from .myLogger import LOG
@@ -51,13 +51,7 @@ def checkAttributes(element, NameText, searchText):
 class YampVideoTitleV33(Screen):
 	def __init__(self, session, parent, autoStartTime=0):
 		Screen.__init__(self, session, parent=parent)
-		xmlfile = join(yampDir, "skins", config.plugins.yampmusicplayer.yampSkin.value, "YampVideoTitle.xml")
-		if not exists(xmlfile):
-			self.skinOpenError = True
-			self.close('')
-			return
-		with open(xmlfile, 'r') as f:
-			self.skin = f.read()
+		self.skin = readSkin("YampVideoTitle.xml")
 		self.skinOpenError = False
 		self.parent = parent
 		self.autoStartTime = autoStartTime
@@ -449,15 +443,8 @@ class YampVideoTitleV33(Screen):
 class YampVideoLyricsV33(Screen):
 	def __init__(self, session, parent):
 		Screen.__init__(self, session, parent=parent)
-		try:
-			with open(join(yampDir, "skins", config.plugins.yampmusicplayer.yampSkin.value, "YampVideoLyrics.xml"), 'r') as f:
-				self.skin = f.read()
-				self.skinOpenError = False
-		except Exception as e:
-			LOG('YampVideoSpecial: YampVideoLyrics: open xml: EXCEPT: %s' % (str(e)), 'err')
-			self.skinOpenError = True
-			self.close()
-			return
+		self.skin = readSkin("YampVideoLyrics.xml")
+		self.skinOpenError = False
 		self.parent = parent
 		self.textLongActive = False
 		self.updateTimer = eTimer()

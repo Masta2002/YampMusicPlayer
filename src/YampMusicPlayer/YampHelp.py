@@ -144,22 +144,25 @@ class YampHelpScreenV33(Screen):
 			headLinePosSize = dataPage['hlPosSize']
 			helpTextPosSize = dataPage['textPosSize']
 			picPosSize = dataPage['picPosSize']
-			self["topText"].setPosition(topTextPosSize[0], topTextPosSize[1])
-			self["topText"].resize(topTextPosSize[2], topTextPosSize[3])
-			self["headLine"].setPosition(headLinePosSize[0], headLinePosSize[1])
-			self["headLine"].resize(headLinePosSize[2], headLinePosSize[3])
-			self["helpText"].setPosition(helpTextPosSize[0], helpTextPosSize[1])
-			self["helpText"].resize(helpTextPosSize[2], helpTextPosSize[3])
+			self["topText"].move(*self.scalePair(topTextPosSize[:2]))
+			self["topText"].resize(*self.scalePair(topTextPosSize[2:]))
+			self["headLine"].move(*self.scalePair(headLinePosSize[:2]))
+			self["headLine"].resize(*self.scalePair(headLinePosSize[2:]))
+			self["helpText"].move(*self.scalePair(helpTextPosSize[:2]))
+			self["helpText"].resize(*self.scalePair(helpTextPosSize[2:]))
 		except Exception as e:
 			LOG('YampHelpScreenV33: setScreenValues: setPosition/resize: EXCEPT %s' % (str(e)), 'err')
 		try:
-			self["helpPic"].setPosition(picPosSize[0], picPosSize[1])
+			self["helpPic"].move(*self.scalePair(picPosSize[:2]))
 		except Exception as e:
 			LOG('YampHelpScreenV33: setScreenValues: setPosition pic: EXCEPT %s' % (str(e)), 'err')
 		try:
-			self["helpPic"].resize(picPosSize[2], picPosSize[3])
+			self["helpPic"].resize(*self.scalePair(picPosSize[2:]))
 		except Exception as e:
 			LOG('YampHelpScreenV33: setScreenValues: resize pic: EXCEPT %s' % (str(e)), 'err')
+
+	def scalePair(self, values):  # the sizes in help.json are for 1280x720 like the ones in help.xml
+		return [int(x * scale[0] / scale[1]) for x, scale in zip(values, self.scale)]
 
 	def right(self):
 		self.actpage += 1

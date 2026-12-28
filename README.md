@@ -20,7 +20,7 @@ YAMP - Yet Another Music Player: plays the music on your receiver, with pictures
 - **Lyrics:** search, save, scroll, edit the times, karaoke
 - **Video clips:** plays the clip that belongs to a title
 - **Displays:** own screens for the front displays of the receivers
-- **Skins:** several HD and FHD skins, own ones can be added in `skins/custom` and `skins/fhdCustom`
+- **Skins:** standard and coffee skin for HD, FHD and WQHD, own ones can be added in `skins/custom` and `skins/fhdCustom`
 
 A personal key for fanart.tv can be entered in the settings or in `/etc/enigma2/YampFanarttvPersonalApi.key`.
 

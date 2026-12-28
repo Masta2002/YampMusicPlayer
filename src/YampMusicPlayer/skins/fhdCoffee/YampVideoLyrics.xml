@@ -1,24 +1,24 @@
 <!-- Yamp V3.3.2 Full HD Skin 'Coffee' by @ekremtt 13.01.2024   last change: AlfredENeumann 14.03.2024-->
 
-<screen name="YampVideoLyricsV33" position="0,0" size="1920,1080" backgroundColor="transparent" flags="wfNoBorder">
+<screen name="YampVideoLyricsV33" resolution="1920,1080" position="0,0" size="1920,1080" backgroundColor="transparent" flags="wfNoBorder">
 
     <!-- for test only
 	<eLabel name="button L" position="400,400" size="97,40" backgroundColor="#00282828" text="L" font="Regular; 40" foregroundColor="#007F8C8D" halign="center" valign="center" zPosition="1" />
     -->
 
-	<widget name="lyricsLineBackground" pixmap="/usr/lib/enigma2/python/Plugins/Extensions/YampMusicPlayer/skins/fhdCoffee/Bg_181517_trans.png" position="0,0" size="1920,60" zPosition="10" transparent="1" alphatest="blend">
+	<widget name="lyricsLineBackground" pixmap="/usr/lib/enigma2/python/Plugins/Extensions/YampMusicPlayer/skins/fhd/Bg_181517_trans.png" position="0,0" size="1920,60" zPosition="10" transparent="1" alphatest="blend" scale="1">
 	</widget>
 	<widget name="lyricsLine" position="0,0" size="1920,60" font="Regular;30" backgroundColor="#00101214" foregroundColor="#00e5b243" halign="center" valign="center" zPosition="11" transparent="1" />
 
-	<widget source="karaoke" render="Pixmap" pixmap="/usr/lib/enigma2/python/Plugins/Extensions/YampMusicPlayer/skins/fhdCoffee/Karaoke.png" position="2,2" size="32,32" zPosition="17" transparent="0" alphatest="blend">
+	<widget source="karaoke" render="Pixmap" pixmap="/usr/lib/enigma2/python/Plugins/Extensions/YampMusicPlayer/skins/fhd/Karaoke.png" position="2,2" size="32,32" zPosition="17" transparent="0" alphatest="blend" scale="1">
 		<convert type="ConditionalShowHide" />
 	</widget>
 
-	<widget name="lyricsLineBackgroundBig" pixmap="/usr/lib/enigma2/python/Plugins/Extensions/YampMusicPlayer/skins/fhdCoffee/Bg_181517_trans.png" position="0,0" size="1920,170" zPosition="16" transparent="1" alphatest="blend" >
+	<widget name="lyricsLineBackgroundBig" pixmap="/usr/lib/enigma2/python/Plugins/Extensions/YampMusicPlayer/skins/fhd/Bg_181517_trans.png" position="0,0" size="1920,170" zPosition="16" transparent="1" alphatest="blend" scale="1" >
 	</widget>
 	<widget name="lyricsLineBig" position="0,0" zPosition="17" size="1920,170" backgroundColor="#00101214" foregroundColor="#00FF0000" transparent="1" font="Regular;65" halign="center" valign="center" />
 
-	<widget source="karaokeBig" render="Pixmap" pixmap="/usr/lib/enigma2/python/Plugins/Extensions/YampMusicPlayer/skins/fhdCoffee/Karaoke_Big.png" position="2,2" size="32,32" zPosition="17" transparent="0" alphatest="blend">
+	<widget source="karaokeBig" render="Pixmap" pixmap="/usr/lib/enigma2/python/Plugins/Extensions/YampMusicPlayer/skins/fhd/Karaoke_Big.png" position="2,2" size="32,32" zPosition="17" transparent="0" alphatest="blend" scale="1">
 		<convert type="ConditionalShowHide" />
 	</widget>
 
@@ -26,12 +26,12 @@
 	<widget source="global.CurrentTime" render="Label" position="1766,1028" size="154,50" font="Regular;24" backgroundColor="#00101214" foregroundColor="#00E6E6E6" halign="center" valign="center" zPosition="16" transparent="1" text="clockHide">
 		<convert type="ClockToText">Format:%H:%M:%S</convert>
 	</widget>
-	<widget name="clockBackground" pixmap="/usr/lib/enigma2/python/Plugins/Extensions/YampMusicPlayer/skins/fhdCoffee/Bg_181517_trans.png" position="1766,1028" size="146,50" zPosition="15" transparent="1" alphatest="off">
+	<widget name="clockBackground" pixmap="/usr/lib/enigma2/python/Plugins/Extensions/YampMusicPlayer/skins/fhd/Bg_181517_trans.png" position="1766,1028" size="146,50" zPosition="15" transparent="1" alphatest="off" scale="1">
 	</widget>
 
 	<widget source="global.CurrentTime" render="Label" position="1436,1028" size="330,50" font="Regular;18" backgroundColor="#00101214" foregroundColor="#00E6E6E6" halign="center" valign="center" zPosition="16" transparent="1" text="dateHide">
 		<convert type="ClockToText">Format:%A, %d.%m.%Y</convert>
 	</widget>
-	<widget name="dateBackground" pixmap="/usr/lib/enigma2/python/Plugins/Extensions/YampMusicPlayer/skins/fhdCoffee/Bg_181517_trans.png" position="1436,1028" size="330,50" zPosition="15" transparent="1" alphatest="off">
+	<widget name="dateBackground" pixmap="/usr/lib/enigma2/python/Plugins/Extensions/YampMusicPlayer/skins/fhd/Bg_181517_trans.png" position="1436,1028" size="330,50" zPosition="15" transparent="1" alphatest="off" scale="1">
 	</widget>
 </screen>

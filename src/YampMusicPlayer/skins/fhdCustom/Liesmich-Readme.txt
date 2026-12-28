@@ -1,37 +1,44 @@
-wichtige Hinweise zu benutzerdefinierten Skins / Important Remarks to Custom Skins
-----------------------------------------------------------------------------------
-AlfredENeumann, last change 17.03.2024			
+Eigene Skins / Own skins
+------------------------
 
-Dieses Verzeichnis dient dazu, bei Bedarf einen angepassten, benutzerdefinierten Skin zu erstellen.
-Nach einer Neuinstallation ist in dieses Verzeichnis leer, bis auf diese Datei und die Dummy-Versions-Info-Datei V3.x.x.x.ver.
+Dieses Verzeichnis ist fuer einen eigenen Skin gedacht.
 
-Bei einem Update sollten die Dateien der Vorversion - falls da ein benutzerdefinierter Skin existierte - automatisch hierher kopiert worden sein, wenn es wie vorgesehen funktioniert hat.
+1. Die XML-Dateien, die geaendert werden sollen, aus skins/fhd (Standard) oder skins/fhdCoffee hierher kopieren.
+   Yamp.xml muss dabei sein: Nur dann steht der Skin nach einem GUI-Neustart in den Einstellungen zur Auswahl.
+   Alles, was hier fehlt (XML-Dateien fuer andere Bildschirme), nimmt Yamp aus dem Standard-Skin.
+2. Bilder im Skin mit vollem Pfad angeben. Die Bilder des Standard-Skins liegen in skins/fhd.
+3. Yamp hat nur noch einen Skin fuer HD, FHD und WQHD. Alle Masse stehen im Raster 1920x1080, Enigma2 rechnet sie um:
+     <screen name="YampScreenV33" resolution="1920,1080" ...>
+   Fehlt "resolution", ergaenzt Yamp es selbst: 1280,720 in skins/custom, 1920,1080 in skins/fhdCustom.
+   Linien mindestens 2 Pixel dick machen, Zeilenhoehen durch 3 teilbar waehlen (39, 42, 45). Sonst verschwinden
+   Linien in HD oder Streifen passen nicht mehr zu den Zeilen.
+4. Eigene Attribute der Listen (itemPos, itemSize, itemFont0, itemSizeLine1, iconFilePos ...) werden genauso umgerechnet.
+5. Anbieter der Cover und Liedtexte: prov_deezer.png und prov_lrclib.png ersetzen prov_google.png und prov_chartlyrics.png.
+   Alte Pfade (skins/default, skins/defaultTV, die alten Bilder) leitet Yamp um.
+6. Ist der Skin an diese Version angepasst, hier eine leere Datei V<Version>.ver anlegen, zum Beispiel V3.4.ver.
+   Dann kommt der Hinweis auf einen alten Skin nicht mehr.
 
-Wenn dabei (beim Kopieren)etwas schiefgegangen ist, sollte der alte custom skin VOR einem kompletten Neustart noch in /tmp zu finden sein und kann manuell von dort kopiert werden.
+Startet Yamp nach einer Aenderung nicht mehr, Yamp.xml umbenennen oder loeschen und die GUI neu starten.
+Danach laeuft Yamp wieder mit dem Standard-Skin.
 
-So oder so muss der dann wahrscheinlich noch auf die neue Version angepasst werden, um eventuelle neue Funktionen zu aktivieren; am Besten eben mit dem Original-Skin vergleichen.
+------------------------
 
-Wenn der Skin dann erfolgreich auf die neue Version angepasst wurde, kann und sollte die Datei V3.x.x.x.ver auf die neue Version umbenannt werden (also z.B. V3.3.1.2.ver oder V3.3.2.ver). Dann entfällt die "Anpassung-Notwendig-Warnung" beim Start.
+This folder is for your own skin.
 
-Sollte Yamp nach einer Änderung im benutzerdefinierten Skin nicht mehr starten, weil ein Fehler gemacht wurde: Einfach irgendeine Datei im Skin löschen oder umbenennen, dann startet Yamp mit dem zugehörigen Hauptskin.
+1. Copy the XML files that you want to change from skins/fhd (standard) or skins/fhdCoffee to this folder.
+   Yamp.xml is needed: only then the skin can be selected in the settings, after a restart of the GUI.
+   Yamp takes everything that is missing here (XML files of other screens) from the standard skin.
+2. Use full paths for the pictures. The pictures of the standard skin are in skins/fhd.
+3. Yamp has only one skin for HD, FHD and WQHD now. All sizes use the grid 1920x1080, Enigma2 converts them:
+     <screen name="YampScreenV33" resolution="1920,1080" ...>
+   If "resolution" is missing, Yamp adds it: 1280,720 in skins/custom, 1920,1080 in skins/fhdCustom.
+   Lines need at least 2 pixels and item heights should be divisible by 3 (39, 42, 45). Otherwise lines disappear
+   in HD or the stripes do not match the lines of the list.
+4. The own attributes of the lists (itemPos, itemSize, itemFont0, itemSizeLine1, iconFilePos ...) are converted as well.
+5. Providers of covers and lyrics: prov_deezer.png and prov_lrclib.png replace prov_google.png and prov_chartlyrics.png.
+   Yamp redirects old paths (skins/default, skins/defaultTV, the old pictures).
+6. When the skin matches this version, create an empty file V<version>.ver here, for example V3.4.ver.
+   Then the message about an old skin is not shown any more.
 
-
-Viel Spass
-AlfredENeumann
-
-----------------------------------------------
-This folder may be used to create your own "custom" skin for Yamp.
-After a fresh installation this folder will be empty, except this file and the Dummy-Versions-Info-File V3.x.x.x.ver.
-
-On an update, if there was an existing custom skin in the previous installation, all files of your custom skin should have been automatically copied to here, if everything worked as it it should.
-
-If not (error in automatic copy), you probably will find your previous custom skin BEFORE a complete restart in /tmp and may copy it manually.
-
-In either case, your old custom skin most likely has to be adapted to the new version, at least to activate possible new features. Please compare with the original skin.
-
-After the skin has succesfully updated to the new version, you may and should rename the file V3.x.x.x.ver to the version number of the new version (for example to V3.3.1.2.ver or V3.3.2.ver). Like that, you will not get the Warning "skin update required" any more.
-
-If Yamp does not start anymore after a (faulty) change in the custom skin, just delete or rename any file in thie custom skin, and Yamp will start the next time with the according main skin.
-
-Have fun!
-AlfredENeumann
+If Yamp does not start after a change, rename or delete Yamp.xml and restart the GUI.
+Yamp uses the standard skin again then.

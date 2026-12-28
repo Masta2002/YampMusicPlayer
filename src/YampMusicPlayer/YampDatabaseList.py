@@ -19,10 +19,11 @@
 #
 #######################################################################
 
-from enigma import eListboxPythonMultiContent, eListbox, fontRenderClass, getDesktop, RT_VALIGN_TOP, RT_VALIGN_CENTER, RT_VALIGN_BOTTOM, RT_HALIGN_LEFT, RT_HALIGN_RIGHT, RT_HALIGN_CENTER
+from enigma import eListboxPythonMultiContent, eListbox, fontRenderClass, RT_VALIGN_TOP, RT_VALIGN_CENTER, RT_VALIGN_BOTTOM, RT_HALIGN_LEFT, RT_HALIGN_RIGHT, RT_HALIGN_CENTER
 from Components.GUIComponent import GUIComponent
 from Components.MultiContent import MultiContentEntryText
-from skin import parseFont, parsePosition, parseSize, parseColor
+from skin import parseFont, parseColor
+from .YampSkin import YampListSkin
 from .myLogger import LOG
 
 
@@ -47,53 +48,12 @@ class YampDatabaseList(GUIComponent):
 		except Exception as e:
 			LOG('YampDatabaseList:__init__:setBuildFunc: EXCEPT: ' + str(e), 'err')
 
-		# skinning parameters
-		self.parItemSizeLine1exist = False  # itemSizeLine1
-		self.parHeightLine2exist = False  # itemHeightLine2
-		self.parItemPosLine1exist = False  # itemPosLine1
-		self.parItemPosLine2exist = False  # itemPosLine2
-											# itemWidthLine1R
-											# itemWidthLine2R
-											# itemVAlignLine1
-											# itemVAlignLine2
-		self.parItemCol1exist = False  # itemColorLine1
-		self.parItemCol2exist = False  # itemColorLine2
-		self.parItemColSel1exist = False  # itemColorSelLine1
-		self.parItemColSel2exist = False  # itemColorSelLine2
-		# set default values, if not skinned
-		if getDesktop(0).size().width() > 1280:  # FHD
-			font0 = "Regular;28"
-			font1 = "Regular;21"
-			height = 30.0
-		else:  # HD
-			font0 = "Regular;18"
-			font1 = "Regular;16"
-			height = 23.0
-		try:
-			self.itemFont0 = parseFont(font0, ((1, 1), (1, 1)))
-			self.itemFont1 = parseFont(font1, ((1, 1), (1, 1)))
-			self.myItemHeightF = height
-		except Exception as e:
-			LOG('YampDatabaseList: init: setDefaults: EXCEPT: ' + str(e), 'err')
-		self.line1sizeX = 0
-		self.line2sizeX = 0
-		self.line1sizeY = 0
-		self.line2sizeY = 0
-		self.line1PosX = 0
-		self.line1PosY = 0
-		self.line2PosX = 40
-		self.line2PosY = 0
-		self.widthLine1Right = 80
-		self.widthLine2Right = 150
-		self.posXline1Right = 0
-		self.posXline2Right = 0
-		self.alignVertLine1 = RT_VALIGN_TOP
-		self.alignVertLine2 = RT_VALIGN_TOP
-		self.colorLine1 = 0xFFFFFF
-		self.colorLine2 = 0x777777
-		self.colorSelLine1 = 0xFFFFFF
-		self.colorSelLine2 = 0xAAAAAA
 	GUI_WIDGET = eListbox
+	DEFAULTS = {
+		"itemSizeLine1": "", "itemHeightLine2": "", "itemPosLine1": "", "itemPosLine2": "",
+		"itemWidthLine1R": "80", "itemWidthLine2R": "150", "itemVAlignLine1": "top", "itemVAlignLine2": "top",
+		"itemColorLine1": "", "itemColorSelLine1": "", "itemColorLine2": "#777777", "itemColorSelLine2": "#AAAAAA",
+	}
 
 	def buildEntry(self, item):
 		res = [None]
@@ -130,88 +90,34 @@ class YampDatabaseList(GUIComponent):
 		return res
 
 	def applySkin(self, desktop, parent):
-		attribs = []
-		if self.skinAttributes is not None:
-			try:
-				for (attrib, value) in self.skinAttributes:
-					if attrib == "itemFont0":
-						self.itemFont0 = parseFont(value, ((1, 1), (1, 1)))
-					elif attrib == "itemFont1":
-						self.itemFont1 = parseFont(value, ((1, 1), (1, 1)))
-					elif attrib == "itemSizeLine1":
-						self.parItemSizeLine1exist = True
-						size = parseSize(value, ((1, 1), (1, 1)))
-						self.line1sizeX = size.width()
-						self.line1sizeY = size.height()
-					elif attrib == "itemHeightLine2":
-						self.parHeightLine2exist = True
-						self.line2sizeY = int(value)
-					elif attrib == "itemPosLine1":
-						self.parItemPosLine1exist = True
-						pos = parsePosition(value, ((1, 1), (1, 1)))
-						self.line1PosX = pos.x()
-						self.line1PosY = pos.y()
-					elif attrib == "itemPosLine2":
-						self.parItemPosLine2exist = True
-						pos = parsePosition(value, ((1, 1), (1, 1)))
-						self.line2PosX = pos.x()
-						self.line2PosY = pos.y()
-					elif attrib == "itemWidthLine1R":
-						self.widthLine1Right = int(value)
-					elif attrib == "itemWidthLine2R":
-						self.widthLine2Right = int(value)
-					elif attrib == "itemVAlignLine1":
-						if value.lower() == 'top':
-							self.alignVertLine1 = RT_VALIGN_TOP
-						elif value.lower() == 'bottom':
-							self.alignVertLine1 = RT_VALIGN_BOTTOM
-						else:
-							self.alignVertLine1 = RT_VALIGN_CENTER
-					elif attrib == "itemVAlignLine2":
-						if value.lower() == 'top':
-							self.alignVertLine2 = RT_VALIGN_TOP
-						elif value.lower() == 'bottom':
-							self.alignVertLine2 = RT_VALIGN_BOTTOM
-						else:
-							self.alignVertLine2 = RT_VALIGN_CENTER
-					elif attrib == "itemColorLine1":
-						self.colorLine1 = self.getColor(value)
-						self.parItemCol1exist = True
-					elif attrib == "itemColorLine2":
-						self.colorLine2 = self.getColor(value)
-						self.parItemCol2exist = True
-					elif attrib == "itemColorSelLine1":
-						self.colorSelLine1 = self.getColor(value)
-						self.parItemColSel1exist = True
-					elif attrib == "itemColorSelLine2":
-						self.colorSelLine2 = self.getColor(value)
-						self.parItemColSel2exist = True
-					else:
-						attribs.append((attrib, value))
-			except Exception as e:
-				LOG('YampDatabaseList: applySkin: attribs: EXCEPT: ' + str(e), 'err')
-		try:
-			self.l.setFont(0, self.itemFont0)
-		except Exception as e:
-			LOG('YampDatabaseList: applySkin: setFont0: EXCEPT: ' + str(e), 'err')
-		try:
-			self.l.setFont(1, self.itemFont1)
-		except Exception as e:
-			LOG('YampDatabaseList: applySkin: setFont1: EXCEPT: ' + str(e), 'err')
-		try:
-			self.skinAttributes = attribs
-		except Exception as e:
-			LOG('YampDatabaseList: applySkin: SetskinAttributes: EXCEPT: ' + str(e), 'err')
+		itemSkin = YampListSkin(parent.scale, {"itemFont0": "Regular;28", "itemFont1": "Regular;21"} | self.DEFAULTS, {"itemFont0": "Regular;18", "itemFont1": "Regular;16"} | self.DEFAULTS)
+		self.skinAttributes = itemSkin.takeAttributes(self.skinAttributes)
+		values = itemSkin.values
+		self.itemFont0 = itemSkin.getFont("itemFont0")
+		self.itemFont1 = itemSkin.getFont("itemFont1")
+		self.l.setFont(0, self.itemFont0)
+		self.l.setFont(1, self.itemFont1)
 		self.font0h = int(fontRenderClass.getInstance().getLineHeight(self.itemFont0))
 		self.font1h = int(fontRenderClass.getInstance().getLineHeight(self.itemFont1))
-		if not self.parItemPosLine1exist:
-			self.line1PosY = int(self.font0h * 0.01) + 1
-		if not self.parItemPosLine2exist:
-			self.line2PosY = int(self.font0h * 1.05 + self.font1h * 0.05) + 1
-		if not self.parHeightLine2exist:
-			self.line2sizeY = int(self.font1h * 1.05)
+		self.parItemSizeLine1exist = bool(values["itemSizeLine1"])
+		self.parHeightLine2exist = bool(values["itemHeightLine2"])
+		self.line1sizeX, self.line1sizeY = itemSkin.getPair("itemSizeLine1") if self.parItemSizeLine1exist else (0, 0)
+		self.line2sizeY = itemSkin.getY("itemHeightLine2") if self.parHeightLine2exist else int(self.font1h * 1.05)
+		self.line1PosX, self.line1PosY = itemSkin.getPair("itemPosLine1") if values["itemPosLine1"] else (0, int(self.font0h * 0.01) + 1)
+		self.line2PosX, self.line2PosY = itemSkin.getPair("itemPosLine2") if values["itemPosLine2"] else (itemSkin.scaleValue(40, 0), int(self.font0h * 1.05 + self.font1h * 0.05) + 1)
+		self.widthLine1Right = itemSkin.getX("itemWidthLine1R")
+		self.widthLine2Right = itemSkin.getX("itemWidthLine2R")
 		self.posXline1Right = self.line1sizeX - self.widthLine1Right
 		self.posXline2Right = self.line1sizeX - self.widthLine2Right
+		vertical = {"top": RT_VALIGN_TOP, "bottom": RT_VALIGN_BOTTOM}
+		self.alignVertLine1 = vertical.get(values["itemVAlignLine1"].lower(), RT_VALIGN_CENTER)
+		self.alignVertLine2 = vertical.get(values["itemVAlignLine2"].lower(), RT_VALIGN_CENTER)
+		self.parItemCol1exist = bool(values["itemColorLine1"])
+		self.parItemColSel1exist = bool(values["itemColorSelLine1"])
+		self.colorLine1 = self.getColor(values["itemColorLine1"] or "#FFFFFF")
+		self.colorSelLine1 = self.getColor(values["itemColorSelLine1"] or "#FFFFFF")
+		self.colorLine2 = self.getColor(values["itemColorLine2"])
+		self.colorSelLine2 = self.getColor(values["itemColorSelLine2"])
 		return GUIComponent.applySkin(self, desktop, parent)
 
 	def postWidgetCreate(self, instance):

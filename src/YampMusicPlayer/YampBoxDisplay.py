@@ -21,7 +21,6 @@
 #
 #######################################################################
 
-from os.path import join, exists
 from enigma import eTimer
 from Components.config import config
 from Components.Pixmap import Pixmap
@@ -29,19 +28,14 @@ from Components.Sources.StaticText import StaticText
 from Components.Label import Label
 from Screens.Screen import Screen
 from Tools.LoadPixmap import LoadPixmap
-from .YampGlobals import yampDir
+from .YampSkin import readSkin
 from .myLogger import LOG
 
 
 class YampLCDRunningScreenV33(Screen):  # for LCD 'Running Text'
 	def __init__(self, session, parent):
 		Screen.__init__(self, session, parent=parent)
-		xmlfile = join(yampDir, "skins", config.plugins.yampmusicplayer.yampSkin.value, "YampLcdRunning.xml")
-		if not exists(xmlfile):
-			LOG('YampLCDRunningScreenV33: __init__: File not found: "%s"' % xmlfile, 'err')
-			return
-		with open(xmlfile, 'r') as f:
-			self.skin = f.read()
+		self.skin = readSkin("YampLcdRunning.xml")
 		self["lcdRunningText"] = StaticText("")
 		self.onShow.append(self.__onShow)
 		self.onHide.append(self.__onHide)
@@ -70,12 +64,7 @@ class YampLCDRunningScreenV33(Screen):  # for LCD 'Running Text'
 class YampLCDScreenV33(Screen):  # for Standard LCD 1 or 3 lines
 	def __init__(self, session, parent):
 		Screen.__init__(self, session, parent=parent)
-		xmlfile = join(yampDir, "skins", config.plugins.yampmusicplayer.yampSkin.value, "YampLCD.xml")
-		if not exists(xmlfile):
-			LOG('YampLCDScreenV33: __init__: File not found: "%s"' % xmlfile, 'err')
-			return
-		with open(xmlfile, 'r') as f:
-			self.skin = f.read()
+		self.skin = readSkin("YampLCD.xml")
 		self["text1"] = Label("")
 		self["text2"] = Label("")
 		self["text3"] = Label("")

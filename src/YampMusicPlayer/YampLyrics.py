@@ -20,7 +20,7 @@
 #######################################################################
 
 from os import remove
-from os.path import join, exists, isfile
+from os.path import exists, isfile
 from re import sub
 from enigma import eListboxPythonMultiContent, eListbox, eTimer, fontRenderClass, RT_VALIGN_CENTER, RT_HALIGN_LEFT
 from Components.ActionMap import ActionMap, HelpableActionMap
@@ -36,12 +36,12 @@ from Screens.InputBox import InputBox
 from Screens.MessageBox import MessageBox
 from Screens.Screen import Screen
 from Tools.BoundFunction import boundFunction
-from skin import parseFont
 from .YampBoxDisplay import YampLCDRunningScreenV33, YampLCDScreenV33
 from .YampPixmaps import YampCoverArtPixmap
 from .YampCommonFunctions import isSameName, loadUrl, readID3Infos
-from .YampGlobals import yampDir, COVERS_NO, LYRICSS_NO, STATE_PLAY, LYRICSS_LRCLIB, LYRICSS_LYRDIR, LYRICSS_FILE
+from .YampGlobals import COVERS_NO, LYRICSS_NO, STATE_PLAY, LYRICSS_LRCLIB, LYRICSS_LYRDIR, LYRICSS_FILE
 from .YampLyricsFunctions import getLyricsFileNames, getLyricsID3, searchLyricsfromFiles, textToList, addTimeOffset, delLyricsLine, lyricsClean
+from .YampSkin import readSkin, YampListSkin
 from .myLogger import LOG
 from . import _
 
@@ -51,12 +51,7 @@ GETLYRICSTIMEOUT = 10
 class YampLyricsScreenV33(Screen, HelpableScreen):
 	def __init__(self, session, parent, videoPreviewOnPar):
 		Screen.__init__(self, session)
-		xmlfile = join(yampDir, "skins", config.plugins.yampmusicplayer.yampSkin.value, "YampLyrics.xml")
-		if not exists(xmlfile):
-			LOG('YampLyricsScreenV33: __init__: File not found: "%s"' % xmlfile, 'err')
-			return
-		with open(xmlfile, 'r') as f:
-			self.skin = f.read()
+		self.skin = readSkin("YampLyrics.xml")
 		self.parent = parent
 		self.videoPreviewOn = videoPreviewOnPar
 		self["title"] = Label(_("YAMP Music Player Lyrics"))
@@ -443,7 +438,7 @@ class YampLyricsScreenV33(Screen, HelpableScreen):
 			self["artist"].setText(self.artist.replace('n/a', self.replaceText))
 			self["album"].setText(self.album.replace('n/a', self.replaceText))
 			if self.tracknr > 999:  # including CD-number
-				self["tracknr"].setText(str(self.tracknr / 1000) + '-' + str(self.tracknr % 1000))
+				self["tracknr"].setText(str(self.tracknr // 1000) + '-' + str(self.tracknr % 1000))
 			elif self.tracknr > 0:
 				self["tracknr"].setText(str(self.tracknr))
 			else:
@@ -878,8 +873,6 @@ class YampLyricsScreenV33(Screen, HelpableScreen):
 
 	def findPigElement(self):
 		self.pigElement = None
-		if 'fhd' not in config.plugins.yampmusicplayer.yampSkin.value:
-			return
 		try:
 			for element in self.renderer:
 				if 'eVideoWidget' in str(vars(element)):
@@ -893,11 +886,6 @@ class YampLyricsScreenV33(Screen, HelpableScreen):
 				self.pigElement.instance.show()
 			else:
 				self.pigElement.instance.hide()
-		else:
-			skin = config.plugins.yampmusicplayer.yampSkin.value
-			if 'fhd' not in config.plugins.yampmusicplayer.yampSkin.value:
-				return
-			LOG('YampLyricsScreen:showHideVideoPreview: pigElementNone', 'err')
 
 	def cleanup(self):
 		self.triggerTimer.stop()
@@ -941,11 +929,6 @@ class YampLyricsScreenV33(Screen, HelpableScreen):
 class YampLyricsList(GUIComponent):
 	def __init__(self, enableWrapAround=False):  # !!!!
 		GUIComponent.__init__(self)
-		try:  # !!!evtl. noch andere Vorgaben fuer FHD
-			self.itemFont = parseFont("Regular;18", ((1, 1), (1, 1)))
-			self.myItemHeight = 23
-		except Exception as e:
-			LOG('YampLyricsList: init: setDefaults:  EXCEPT: ' + str(e), 'err')
 		self.list = []
 		self.withTimeStamp = False
 		self.title = ""
@@ -976,24 +959,13 @@ class YampLyricsList(GUIComponent):
 		return res
 
 	def applySkin(self, desktop, parent):
-		attribs = []
-		if self.skinAttributes is not None:
-			for (attrib, value) in self.skinAttributes:
-				if attrib == "itemFont":
-					self.itemFont = parseFont(value, ((1, 1), (1, 1)))
-				else:
-					attribs.append((attrib, value))
+		itemSkin = YampListSkin(parent.scale, {"itemFont": "Regular;27"}, {"itemFont": "Regular;18"})
+		self.skinAttributes = itemSkin.takeAttributes(self.skinAttributes)
+		self.itemFont = itemSkin.getFont("itemFont")
 		self.fonth = int(fontRenderClass.getInstance().getLineHeight(self.itemFont))
 		self.myItemHeight = int(self.fonth * 1.15)
 		self.l.setItemHeight(self.myItemHeight)
-		try:
-			self.l.setFont(0, self.itemFont)
-		except Exception as e:
-			LOG('YampLyricsList: applySkin: setFont0 EXCEPT: ' + str(e), 'err')
-		try:
-			self.skinAttributes = attribs
-		except Exception as e:
-			LOG('YampLyricsList: applySkin: SetskinAttributes EXCEPT: ' + str(e), 'err')
+		self.l.setFont(0, self.itemFont)
 		return GUIComponent.applySkin(self, desktop, parent)
 
 	def postWidgetCreate(self, instance):

@@ -1,6 +1,6 @@
 <!-- Yamp Skin V3.3.x Full HD  -  Thanks to and provided by @ekremtt 02.09.2021 - adj. AlfredENeumann 30.12.2022   last change 17.06.2023 -->
 
-<screen name="YampScreenV33" position="0,0" size="1920,1080" backgroundColor="#00000000" flags="wfNoBorder">
+<screen name="YampScreenV33" resolution="1920,1080" position="0,0" size="1920,1080" backgroundColor="#00000000" flags="wfNoBorder">
 
 <!-- Hintergründe ganzer Screen, Titel, Buttonleiste -->
 	<eLabel position="0,0" size="1920,1080" backgroundColor="#000A0A0A" zPosition="-2" />
@@ -13,9 +13,9 @@
 	<eLabel position="985,220" size="910,570" backgroundColor="#00191618" zPosition="-1" />
 
 <!-- Trennlinien oben und unten -->
-	<ePixmap pixmap="/usr/lib/enigma2/python/Plugins/Extensions/YampMusicPlayer/skins/fhd/smallshadowline_1920.png" position="0,60" size="1920,2" zPosition="2" />
-	<ePixmap pixmap="/usr/lib/enigma2/python/Plugins/Extensions/YampMusicPlayer/skins/fhd/smallshadowline_1920.png" position="0,130" size="1920,2" zPosition="2" />
-	<ePixmap pixmap="/usr/lib/enigma2/python/Plugins/Extensions/YampMusicPlayer/skins/fhd/smallshadowline_1920.png" position="0,824" size="1920,2" zPosition="2" />
+	<ePixmap pixmap="/usr/lib/enigma2/python/Plugins/Extensions/YampMusicPlayer/skins/fhd/smallshadowline_1920.png" position="0,60" size="1920,2" zPosition="2" scale="1" />
+	<ePixmap pixmap="/usr/lib/enigma2/python/Plugins/Extensions/YampMusicPlayer/skins/fhd/smallshadowline_1920.png" position="0,130" size="1920,2" zPosition="2" scale="1" />
+	<ePixmap pixmap="/usr/lib/enigma2/python/Plugins/Extensions/YampMusicPlayer/skins/fhd/smallshadowline_1920.png" position="0,824" size="1920,2" zPosition="2" scale="1" />
 
 	<widget name="title" position="40,0" size="700,60" font="Regular;24" backgroundColor="#00101214" foregroundColor="#00E6E6E6" halign="left" valign="center" zPosition="1"  transparent="1" />
 
@@ -31,10 +31,10 @@
 
 	<!-- these lines must not be removed begin !!!! (license reasons) -->
 	<widget name="fanartdownload" position="955,0" size="220,60" font="Regular;20" backgroundColor="#00191618" foregroundColor="#00E6E6E6" halign="center" valign="center" zPosition="8" transparent="0" />
-	<widget source="musicbrainzlogo" render="Pixmap" pixmap="/usr/lib/enigma2/python/Plugins/Extensions/YampMusicPlayer/skins/fhd/musicbrainz.png" position="1195,11" size="91,14" zPosition="8" transparent="0" alphatest="blend">
+	<widget source="musicbrainzlogo" render="Pixmap" pixmap="/usr/lib/enigma2/python/Plugins/Extensions/YampMusicPlayer/skins/fhd/musicbrainz.png" position="1195,11" size="91,14" zPosition="8" transparent="0" alphatest="blend" scale="1">
 		<convert type="ConditionalShowHide" />
 	</widget>
-	<widget source="fanartlogo" render="Pixmap" pixmap="/usr/lib/enigma2/python/Plugins/Extensions/YampMusicPlayer/skins/fhd/fanarttv.png" position="1195,20" size="122,31" zPosition="8" transparent="0" alphatest="blend">
+	<widget source="fanartlogo" render="Pixmap" pixmap="/usr/lib/enigma2/python/Plugins/Extensions/YampMusicPlayer/skins/fhd/fanarttv.png" position="1195,20" size="122,31" zPosition="8" transparent="0" alphatest="blend" scale="1">
 		<convert type="ConditionalShowHide" />
 	</widget>
 	<widget name="downloadBackground" position="955,0" size="370,60" zPosition="6" backgroundColor="#00191618" transparent="0" />
@@ -42,12 +42,12 @@
 
 	<widget name="leftContentTitle" position="10,170" zPosition="3" size="940,50" font="Regular;28" backgroundColor="#004C4449" foregroundColor="#00A4A4A5" halign="center" valign="center" transparent="0" />
 
-	<widget name="filelist" position="35,225" size="890,520" itemFont="Regular;25" itemHeight="40" backgroundColorSelected="#00565050" foregroundColorSelected="#00E6E6E6" transparent="0" scrollbarSliderBorderWidth="0" scrollbarWidth="6" scrollbarMode="showOnDemand" />
+	<widget name="filelist" position="35,225" size="890,507" itemFont="Regular;25" itemHeight="39" backgroundColorSelected="#00565050" foregroundColorSelected="#00E6E6E6" transparent="0" scrollbarSliderBorderWidth="0" scrollbarWidth="6" scrollbarMode="showOnDemand" />
 
 	<widget name="dblist" position="35,225" size="890,540" itemFont0="Regular;26" itemFont1="Regular;24" backgroundColorSelected="#00565050" foregroundColorSelected="#00E6E6E6" zPosition="3" transparent="0" scrollbarSliderBorderWidth="0" scrollbarWidth="6" selectionDisabled="1" scrollbarMode="showOnDemand" />
 
 	<widget name="rightContentTitle" position="970,170" size="940,50" font="Regular;28" backgroundColor="#004C4449" foregroundColor="#00A4A4A5" halign="center" valign="center" zPosition="3" transparent="0" />        
-    <widget name="playlist" position="995,225" size="890,520" itemHeight="40" itemFont="Regular;26" itemPos="60,0" itemSize="855,40" iconPos="2,8" iconSize="24,24" iconFilePos="25,8" backgroundColorSelected="#00565050" foregroundColorSelected="#00E6E6E6" zPosition="2" transparent="1" scrollbarSliderBorderWidth="0" scrollbarWidth="6" scrollbarMode="showAlways" selectionDisabled="1" />
+    <widget name="playlist" position="995,225" size="890,507" itemHeight="39" itemFont="Regular;26" itemPos="60,0" itemSize="855,39" iconFilePos="30,8" iconSize="24,24" iconPlayPos="3,8" iconPlaySize="24,24" backgroundColorSelected="#00565050" foregroundColorSelected="#00E6E6E6" zPosition="2" transparent="1" scrollbarSliderBorderWidth="0" scrollbarWidth="6" scrollbarMode="showAlways" selectionDisabled="1" />
 
 	<widget name="txtPlayLen" position="1280,758" zPosition="3" size="100,30" backgroundColor="#00101214" transparent="1" foregroundColor="#00E6E6E6" font="Regular;16" valign="top" halign="right"/>
 	<widget name="playLen" position="1400,758" size="140,30" font="Regular;16" backgroundColor="#00101214" foregroundColor="#00E6E6E6" halign="left" valign="top" zPosition="3" transparent="1" />
@@ -58,12 +58,12 @@
 
 	<widget name="actPlayNumber" position="1650,758" size="200,30" font="Regular;16" backgroundColor="#00101214" foregroundColor="#00E6E6E6" halign="right" valign="top" zPosition="3" transparent="1" />	
 
-	<eLabel position="995,265" size="879,40" backgroundColor="#1E1A1D" zPosition="1" />
-	<eLabel position="995,345" size="879,40" backgroundColor="#1E1A1D" zPosition="1" />
-	<eLabel position="995,425" size="879,40" backgroundColor="#1E1A1D" zPosition="1" />
-	<eLabel position="995,505" size="879,40" backgroundColor="#1E1A1D" zPosition="1" />
-	<eLabel position="995,585" size="879,40" backgroundColor="#1E1A1D" zPosition="1" />
-	<eLabel position="995,665" size="879,40" backgroundColor="#1E1A1D" zPosition="1" />
+	<eLabel position="995,264" size="879,39" backgroundColor="#1E1A1D" zPosition="1" />
+	<eLabel position="995,342" size="879,39" backgroundColor="#1E1A1D" zPosition="1" />
+	<eLabel position="995,420" size="879,39" backgroundColor="#1E1A1D" zPosition="1" />
+	<eLabel position="995,498" size="879,39" backgroundColor="#1E1A1D" zPosition="1" />
+	<eLabel position="995,576" size="879,39" backgroundColor="#1E1A1D" zPosition="1" />
+	<eLabel position="995,654" size="879,39" backgroundColor="#1E1A1D" zPosition="1" />
 
 	<widget name="songtitle" position="342,872" size="1054,40" font="Regular;30" backgroundColor="#0000253F" foregroundColor="#000085E5" halign="left" valign="center" zPosition="7" transparent="1" noWrap="1" />
 	<widget source="session.CurrentService" render="Label" position="1312,834" size="100,32" font="Regular;26" backgroundColor="#00101214" foregroundColor="#00FF0000" valign="center" halign="center" zPosition="7" transparent="1">
@@ -81,21 +81,21 @@
 
 	<!-- separator lines in infobar -->
 	<eLabel position="332,914" size="1074,2" backgroundColor="#10535355" zPosition="7" />
-	<eLabel position="332,961" size="168,1" backgroundColor="#10535355" zPosition="7" />
-	<eLabel position="528,961" size="878,1" backgroundColor="#10535355" zPosition="7" />
-	<eLabel position="332,998" size="168,1" backgroundColor="#10535355" zPosition="7" />
-	<eLabel position="528,998" size="878,1" backgroundColor="#10535355" zPosition="7" />
-	<eLabel position="332,1035" size="168,1" backgroundColor="#10535355" zPosition="7" />
-	<eLabel position="528,1035" size="78,1" backgroundColor="#10535355" zPosition="7" />
-	<eLabel position="634,1035" size="168,1" backgroundColor="#10535355" zPosition="7" />
-	<eLabel position="830,1035" size="366,1" backgroundColor="#10535355" zPosition="7" />
-	<eLabel position="1224,1035" size="182,1" backgroundColor="#10535355" zPosition="7" />
-	<eLabel position="332,1072" size="168,1" backgroundColor="#10535355" zPosition="7" />
-	<eLabel position="528,1072" size="878,1" backgroundColor="#10535355" zPosition="7" />
+	<eLabel position="332,961" size="168,2" backgroundColor="#10535355" zPosition="7" />
+	<eLabel position="528,961" size="878,2" backgroundColor="#10535355" zPosition="7" />
+	<eLabel position="332,998" size="168,2" backgroundColor="#10535355" zPosition="7" />
+	<eLabel position="528,998" size="878,2" backgroundColor="#10535355" zPosition="7" />
+	<eLabel position="332,1035" size="168,2" backgroundColor="#10535355" zPosition="7" />
+	<eLabel position="528,1035" size="78,2" backgroundColor="#10535355" zPosition="7" />
+	<eLabel position="634,1035" size="168,2" backgroundColor="#10535355" zPosition="7" />
+	<eLabel position="830,1035" size="366,2" backgroundColor="#10535355" zPosition="7" />
+	<eLabel position="1224,1035" size="182,2" backgroundColor="#10535355" zPosition="7" />
+	<eLabel position="332,1072" size="168,2" backgroundColor="#10535355" zPosition="7" />
+	<eLabel position="528,1072" size="878,2" backgroundColor="#10535355" zPosition="7" />
 
-	<widget name="coverArt" pixmap="/usr/lib/enigma2/python/Plugins/Extensions/YampMusicPlayer/skins/fhd/no_coverArt.png" position="50,834" size="230,230" zPosition="7" transparent="1" alphatest="blend" />
+	<widget name="coverArt" pixmap="/usr/lib/enigma2/python/Plugins/Extensions/YampMusicPlayer/skins/fhd/no_coverArt.png" position="50,834" size="230,230" zPosition="7" transparent="1" alphatest="blend" scale="1" />
 
-	<ePixmap pixmap="/usr/lib/enigma2/python/Plugins/Extensions/YampMusicPlayer/skins/fhd/yamp.png" position="1580,913" size="200,100" zPosition="3" transparent="1" alphatest="on" />
+	<ePixmap pixmap="/usr/lib/enigma2/python/Plugins/Extensions/YampMusicPlayer/skins/fhd/yamp.png" position="1580,913" size="200,100" zPosition="3" transparent="1" alphatest="on" scale="1" />
 
 	<widget source="session.CurrentService" render="Pig" position="1426,833" size="427,240" backgroundColor="transparent" zPosition="4" transparent="0" />
 
@@ -123,7 +123,7 @@
 	<!--<widget name="line2" position="40,970" zPosition="7" size="1070,2" backgroundColor="#00555556" />-->
 	<widget name="nextsong" position="336,1038" size="164,32" font="Regular;26" backgroundColor="#00101214" foregroundColor="#00555556" halign="left" valign="center" zPosition="7" transparent="2" noWrap="1" />
 	<widget name="nextsongtitle" position="532,1038" size="874,32" font="Regular;26" backgroundColor="#00101214" foregroundColor="#00E6E6E6" halign="left" valign="center" zPosition="7" transparent="1" noWrap="1" />
-	<widget source="songInfoBg" render="Pixmap" pixmap="/usr/lib/enigma2/python/Plugins/Extensions/YampMusicPlayer/skins/fhd/Bg_181517_trans.png" position="0,824" size="1430,250" zPosition="6" transparent="1" alphatest="blend">
+	<widget source="songInfoBg" render="Pixmap" pixmap="/usr/lib/enigma2/python/Plugins/Extensions/YampMusicPlayer/skins/fhd/Bg_181517_trans.png" position="0,824" size="1430,250" zPosition="6" transparent="1" alphatest="blend" scale="1">
 		<convert type="ConditionalShowHide" />
 	</widget>
 
@@ -148,49 +148,49 @@
 	<eLabel name="textJump" text="2 - 5 - 8" position="1660,95" size="70,34" font="Regular; 16" backgroundColor="#00101214" foregroundColor="#00E6E6E6" halign="center" valign="center" zPosition="1" transparent="1" />
 	<eLabel name="text0" text="0" position="1750,95" size="70,34" font="Regular; 16" backgroundColor="#00101214" foregroundColor="#00E6E6E6" halign="center" valign="center" zPosition="1" transparent="1" />
 
-	<widget name="repeat" pixmaps="/usr/lib/enigma2/python/Plugins/Extensions/YampMusicPlayer/skins/fhd/repeat_off.png,/usr/lib/enigma2/python/Plugins/Extensions/YampMusicPlayer/skins/fhd/repeat_on.png" position="1320,70" size="32,32" zPosition="3" transparent="1" alphatest="blend" />
+	<widget name="repeat" pixmaps="/usr/lib/enigma2/python/Plugins/Extensions/YampMusicPlayer/skins/fhd/repeat_off.png,/usr/lib/enigma2/python/Plugins/Extensions/YampMusicPlayer/skins/fhd/repeat_on.png" position="1320,70" size="32,32" zPosition="3" transparent="1" alphatest="blend" scale="1" />
 	<widget name="txtRepeat" text="TV" position="1320,98" size="32,32" font="Regular;12" backgroundColor="#00101214" foregroundColor="#00FFFFFF" halign="center" valign="center" transparent="1" zPosition="3" />
 
-	<widget name="shuffle" pixmaps="/usr/lib/enigma2/python/Plugins/Extensions/YampMusicPlayer/skins/fhd/shuffle_off.png,/usr/lib/enigma2/python/Plugins/Extensions/YampMusicPlayer/skins/fhd/shuffle_on.png" position="1370,70" size="32,32" zPosition="3" transparent="1" alphatest="blend" />
+	<widget name="shuffle" pixmaps="/usr/lib/enigma2/python/Plugins/Extensions/YampMusicPlayer/skins/fhd/shuffle_off.png,/usr/lib/enigma2/python/Plugins/Extensions/YampMusicPlayer/skins/fhd/shuffle_on.png" position="1370,70" size="32,32" zPosition="3" transparent="1" alphatest="blend" scale="1" />
 	<widget name="txtShuffle" text="Radio" position="1365,98" size="42,32" font="Regular;12" backgroundColor="#00101214" foregroundColor="#00FFFFFF" halign="center" valign="center" transparent="1" zPosition="3" />
 
-	<widget name="saver" pixmaps="/usr/lib/enigma2/python/Plugins/Extensions/YampMusicPlayer/skins/fhd/saver_off.png,/usr/lib/enigma2/python/Plugins/Extensions/YampMusicPlayer/skins/fhd/saver_on.png" position="1420,70" size="32,32" zPosition="3" transparent="1" alphatest="blend" />
+	<widget name="saver" pixmaps="/usr/lib/enigma2/python/Plugins/Extensions/YampMusicPlayer/skins/fhd/saver_off.png,/usr/lib/enigma2/python/Plugins/Extensions/YampMusicPlayer/skins/fhd/saver_on.png" position="1420,70" size="32,32" zPosition="3" transparent="1" alphatest="blend" scale="1" />
 	<widget name="textSaver" text="" position="1415,98" size="42,32" font="Regular;12" backgroundColor="#00101214" foregroundColor="#00FFFFFF" halign="center" valign="center" transparent="1" zPosition="3" />
 
 
 	<!-- Do not change the zPosition of the following 2 widgets, as this is overwritten by the program -->
-	<widget name="screenSaverBackground" pixmap="/usr/lib/enigma2/python/Plugins/Extensions/YampMusicPlayer/skins/fhd/black.png" position="0,0" size="1920,1080" zPosition="5" transparent="0" alphatest="on" />
-	<widget name="screenSaver" pixmap="/usr/lib/enigma2/python/Plugins/Extensions/YampMusicPlayer/skins/fhd/black.png" position="0,0" size="1920,1080" backgroundColor="#FF000000" zPosition="9" transparent="0" alphatest="on" />
+	<widget name="screenSaverBackground" pixmap="/usr/lib/enigma2/python/Plugins/Extensions/YampMusicPlayer/skins/fhd/black.png" position="0,0" size="1920,1080" zPosition="5" transparent="0" alphatest="on" scale="1" />
+	<widget name="screenSaver" pixmap="/usr/lib/enigma2/python/Plugins/Extensions/YampMusicPlayer/skins/fhd/black.png" position="0,0" size="1920,1080" backgroundColor="#FF000000" zPosition="9" transparent="0" alphatest="on" scale="1" />
 
 	<!-- Screensaver individual (Diashow) name of current picture -->
 	<widget name="pathNameSSDia" position="1438,942" size="480,70" font="Regular;24" backgroundColor="#00101214" foregroundColor="#00EAEAEA" halign="center" valign="center" zPosition="17"  transparent="1" />
-	<widget name="pathNameSSDiaBackground" pixmap="/usr/lib/enigma2/python/Plugins/Extensions/YampMusicPlayer/skins/fhd/Bg_181517_trans.png" position="1438,942" size="480,70" zPosition="16" transparent="1" alphatest="blend">
+	<widget name="pathNameSSDiaBackground" pixmap="/usr/lib/enigma2/python/Plugins/Extensions/YampMusicPlayer/skins/fhd/Bg_181517_trans.png" position="1438,942" size="480,70" zPosition="16" transparent="1" alphatest="blend" scale="1">
 	</widget>
 
 	<!-- clock /date for Screensaver only (switchable on/off by configuation -->
 	<widget source="global.CurrentTime" render="Label" position="1766,1014" size="152,60" font="Regular; 24" backgroundColor="#00101214" foregroundColor="#00E6E6E6" halign="center" valign="center" zPosition="16" transparent="1" text="clockHide">
 		<convert type="ClockToText">Format:%H:%M:%S</convert>
 	</widget>
-	<widget name="clockBackground" pixmap="/usr/lib/enigma2/python/Plugins/Extensions/YampMusicPlayer/skins/fhd/Bg_181517_trans.png" position="1766,1014" size="152,60" zPosition="15" transparent="1" alphatest="blend">
+	<widget name="clockBackground" pixmap="/usr/lib/enigma2/python/Plugins/Extensions/YampMusicPlayer/skins/fhd/Bg_181517_trans.png" position="1766,1014" size="152,60" zPosition="15" transparent="1" alphatest="blend" scale="1">
 	</widget>
 
 	<widget source="global.CurrentTime" render="Label" position="1438,1014" size="328,60" font="Regular; 22" backgroundColor="#00101214" foregroundColor="#00E6E6E6" halign="center" valign="center" zPosition="16" transparent="1" text="dateHide">
 		<convert type="ClockToText">Format:%A, %d.%m.%Y</convert>
 	</widget>
-	<widget name="dateBackground" pixmap="/usr/lib/enigma2/python/Plugins/Extensions/YampMusicPlayer/skins/fhd/Bg_181517_trans.png" position="1438,1014" size="328,60" zPosition="15" transparent="1" alphatest="blend">
+	<widget name="dateBackground" pixmap="/usr/lib/enigma2/python/Plugins/Extensions/YampMusicPlayer/skins/fhd/Bg_181517_trans.png" position="1438,1014" size="328,60" zPosition="15" transparent="1" alphatest="blend" scale="1">
 	</widget>
 
-	<widget name="lyricsLineBackground" pixmap="/usr/lib/enigma2/python/Plugins/Extensions/YampMusicPlayer/skins/fhd/Bg_181517_trans.png" position="0,0" size="1920,60" zPosition="11" transparent="1" alphatest="blend">
+	<widget name="lyricsLineBackground" pixmap="/usr/lib/enigma2/python/Plugins/Extensions/YampMusicPlayer/skins/fhd/Bg_181517_trans.png" position="0,0" size="1920,60" zPosition="11" transparent="1" alphatest="blend" scale="1">
 	</widget>
 	<widget name="lyricsLine" position="0,0" size="1920,60" font="Regular;30" backgroundColor="#00101214" foregroundColor="#00E5B243" halign="center" valign="center" zPosition="12" transparent="1" />
-	<widget source="karaoke" render="Pixmap" pixmap="/usr/lib/enigma2/python/Plugins/Extensions/YampMusicPlayer/skins/fhd/Karaoke.png" position="2,2" size="32,32" zPosition="11" transparent="0" alphatest="blend">
+	<widget source="karaoke" render="Pixmap" pixmap="/usr/lib/enigma2/python/Plugins/Extensions/YampMusicPlayer/skins/fhd/Karaoke.png" position="2,2" size="32,32" zPosition="11" transparent="0" alphatest="blend" scale="1">
 		<convert type="ConditionalShowHide" />
 	</widget>
 
-	<widget name="lyricsLineBackgroundBig" pixmap="/usr/lib/enigma2/python/Plugins/Extensions/YampMusicPlayer/skins/fhd/Bg_181517_trans.png" position="0,0" size="1920,170" zPosition="11" transparent="1" alphatest="blend">
+	<widget name="lyricsLineBackgroundBig" pixmap="/usr/lib/enigma2/python/Plugins/Extensions/YampMusicPlayer/skins/fhd/Bg_181517_trans.png" position="0,0" size="1920,170" zPosition="11" transparent="1" alphatest="blend" scale="1">
 	</widget>
 	<widget name="lyricsLineBig" position="0,0" size="1920,170" font="Regular;65" backgroundColor="#00101214" foregroundColor="#00ff0000" halign="center" valign="center" zPosition="12" transparent="1" />
-	<widget source="karaokeBig" render="Pixmap" pixmap="/usr/lib/enigma2/python/Plugins/Extensions/YampMusicPlayer/skins/fhd/Karaoke_Big.png" position="2,2" size="32,32" zPosition="11" transparent="0" alphatest="blend">
+	<widget source="karaokeBig" render="Pixmap" pixmap="/usr/lib/enigma2/python/Plugins/Extensions/YampMusicPlayer/skins/fhd/Karaoke_Big.png" position="2,2" size="32,32" zPosition="11" transparent="0" alphatest="blend" scale="1">
 		<convert type="ConditionalShowHide" />
 	</widget>
 

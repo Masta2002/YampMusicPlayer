@@ -20,8 +20,6 @@
 
 from os.path import exists, join
 
-from enigma import getDesktop
-
 from Components.config import config, ConfigDirectory, ConfigInteger, ConfigSelection, ConfigText, ConfigYesNo
 
 from . import _
@@ -52,8 +50,6 @@ colors = [
 	("#FFB347", _("orange")),
 	]
 
-skinTexts = [_("Standard skin HD"), _("Standard skin HD with Video Preview"), _("Custom skin HD"), ("Full HD standard skin"), ("Full HD coffee skin"), _("Full HD standard skin (special VTi)"), _("Custom Full HD skin")]
-
 # Miscellaneous
 config.plugins.yampmusicplayer.debugPath = ConfigDirectory(default="/home/root/logs")
 config.plugins.yampmusicplayer.yampDebugMode = ConfigSelection(default="error", choices=[
@@ -67,22 +63,14 @@ config.plugins.yampmusicplayer.yampDebugMode = ConfigSelection(default="error", 
 			])
 
 # General Adjustments
-if getDesktop(0).size().width() > 1280:
-	config.plugins.yampmusicplayer.yampSkin = ConfigSelection(default="fhd", choices=[
-		("default", _("Standard skin (HD)")),
-		("defaultTV", _("Standard skin (HD) with Video Preview")),
-		("custom", _("Custom skin (HD)")),
-		("fhd", _("Full HD standard skin")),
-		("fhdCoffee", _("Full HD 'coffee' skin")),
-		("fhdCustom", _("Custom Full HD skin")),
-		])
-else:  # HD
-	config.plugins.yampmusicplayer.yampSkin = ConfigSelection(default="default", choices=[
-		("default", _("Standard skin (HD)")),
-		("defaultTV", _("Standard skin (HD) with Video Preview")),
-		("fhdCoffee", _("Full HD 'coffee' skin")),
-		("custom", _("Custom skin (HD)")),
-		])
+skinChoices = [
+	("fhd", _("Standard skin")),
+	("fhdCoffee", _("Coffee skin")),
+]
+for ownSkin, text in (("custom", _("Custom skin (HD)")), ("fhdCustom", _("Custom Full HD skin"))):
+	if exists(join(yampDir, "skins", ownSkin, "Yamp.xml")):
+		skinChoices.append((ownSkin, text))
+config.plugins.yampmusicplayer.yampSkin = ConfigSelection(default="fhd", choices=skinChoices)
 
 config.plugins.yampmusicplayer.databasePath = ConfigDirectory(default="/media/hdd/Yamp/")
 config.plugins.yampmusicplayer.musicFilePath = ConfigDirectory(default="/media/hdd/")
@@ -254,20 +242,13 @@ config.plugins.yampmusicplayer.commonTvRadio = ConfigSelection(default="no", cho
 config.plugins.yampmusicplayer.showHelpStart = ConfigYesNo(default=True)
 config.plugins.yampmusicplayer.yampConfirmExit = ConfigYesNo(default=True)
 
-if config.plugins.yampmusicplayer.yampSkin.value == 'default' or config.plugins.yampmusicplayer.yampSkin.value == 'defaultDreamOS':
-	config.plugins.yampmusicplayer.yampShowTV = ConfigSelection(default="no", choices=[
-		("no", _("no TV at all")),
-		("AudioStart", _("Audio only on Start only")),
-		("Audio", _("Audio always")),
-		])
-else:
-	config.plugins.yampmusicplayer.yampShowTV = ConfigSelection(default="no", choices=[
-		("no", _("no TV at all")),
-		("AudioStart", _("Audio only on Start only")),
-		("AudioPicStart", _("With picture on Start only")),
-		("Audio", _("Audio always")),
-		("AudioPic", _("With picture always")),
-		])
+config.plugins.yampmusicplayer.yampShowTV = ConfigSelection(default="no", choices=[
+	("no", _("no TV at all")),
+	("AudioStart", _("Audio only on Start only")),
+	("AudioPicStart", _("With picture on Start only")),
+	("Audio", _("Audio always")),
+	("AudioPic", _("With picture always")),
+	])
 
 # Lyrics
 config.plugins.yampmusicplayer.lyricsMinLinesScroll = ConfigInteger(20, limits=(0, 100))

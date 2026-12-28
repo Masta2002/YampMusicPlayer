@@ -80,7 +80,8 @@ from .YampLyricsFunctions import getLyricsID3, searchLyricsfromFiles, textToList
 from .YampPixmaps import YampCoverArtPixmap, YampScreenSaver
 from .YampPlayList import YampPlayList
 from .YampPlaylistParsers import YampParserE2pls, YampParserM3u, YampParserPls
-from .YampSettings import dirExcludeOptions, skinTexts
+from .YampSettings import dirExcludeOptions
+from .YampSkin import getSkinFile, isHdSkin, readSkin
 from .YampVideoSpecial import YampVideoLyricsV33, YampVideoTitleV33
 
 YAMPVERSION = f"V {__version__}"
@@ -125,16 +126,8 @@ class YampScreenV33(Screen, InfoBarBase, InfoBarSeek, InfoBarNotifications, Help
 			LOG('YampScreen: Init: create coverlcd.png: EXCEPT: %s' % (str(e)), 'err')
 		Screen.__init__(self, session)
 		self.memlog = config.plugins.yampmusicplayer.yampDebugMemory.value
-		self.configSkin, self.newSkin, self.skinChangedMissing, self.oldCustomSkin = self.checkCustomSkins()
-		skinText = self.getSkinName(self.configSkin)
-		LOG('YampScreenV33: __init__: configSkin: "%s", skinChangedMissing: "%s" ' % (self.configSkin, self.skinChangedMissing), 'all')
 		selectedDirExcludeValue = int(config.plugins.yampmusicplayer.dbExcludeDir.value)
-		xmlfile = join(yampDir, "skins", config.plugins.yampmusicplayer.yampSkin.value, "Yamp.xml")
-		if not exists(xmlfile):
-			LOG('YampScreenV33: GLOBALS: File not found: "%s"' % xmlfile, 'err')
-			return
-		with open(xmlfile, 'r') as f:
-			self.skin = f.read()
+		self.skin = readSkin("Yamp.xml")
 		InfoBarBase.__init__(self)
 		InfoBarNotifications.__init__(self)
 		HelpableScreen.__init__(self)
@@ -168,7 +161,7 @@ class YampScreenV33(Screen, InfoBarBase, InfoBarSeek, InfoBarNotifications, Help
 		self.dblist = YampDatabaseList()
 		self["dblist"] = self.dblist
 		self["title"] = Label("YAMP Music Player  " + YAMPVERSION)
-		self["actskin"] = Label(skinText)
+		self["actskin"] = Label(config.plugins.yampmusicplayer.yampSkin.getText())
 		self["leftContentTitle"] = Label("")
 		self["rightContentTitle"] = Label(_("P l a y l i s t"))
 		self.playlist = YampPlayList()
@@ -437,121 +430,9 @@ class YampScreenV33(Screen, InfoBarBase, InfoBarSeek, InfoBarNotifications, Help
 		except Exception:
 			pass
 
-	def checkSkinFiles(self, skin):
-		oldCustom = False
-		failed = ''
-		flist = []
-		flists = []
-		path = ""
-		try:
-			path = join(yampDir, "skins", skin)
-		except Exception as e:
-			LOG('YampScreen: checkSkinFiles: EXCEPT path1: %s' % (str(e)), 'err')
-		try:
-			versionFile = path + '/V' + __version__ + '.ver'
-			oldCustom = not isfile(versionFile) and 'custom' in skin.lower()
-		except Exception as e:
-			LOG('YampScreen: checkSkinFiles: EXCEPT checkversion: %s' % (str(e)), 'err')
-		try:
-			for root, dirs, files in walk(path):
-				flists.append(files)
-		except OSError as e:
-			LOG('YampScreen: checkSkinFiles: EXCEPT path: %s' % (str(e)), 'err')
-		try:
-			flist = flists[0]  # root
-		except Exception:
-			pass
-		try:
-			flist = flist + flists[1]  # subdir 1 filelist
-		except Exception:
-			pass
-		try:
-			flist = flist + flists[2]  # subdir 2 prov
-		except Exception:
-			pass
-		try:
-			for req in ('Yamp.xml', 'YampConfig.xml', 'YampDatabase.xml', 'YampLCD.xml', 'YampLyrics.xml', 'YampSelectPath.xml', 'YampVideoLyrics.xml', 'YampVideoTitle.xml', 'YampLcdRunning.xml'):  # check Xml
-				if req not in flist:
-					failed = path + '/' + req
-					break
-		except Exception as e:
-			LOG('YampScreen: checkSkinFiles: EXCEPT skinReqXml: %s' % (str(e)), 'err')
-
-		try:
-			if not failed:
-				for req in ('yamp.png', 'fanarttv.png', 'Karaoke.png', 'Karaoke_Big.png', 'musicbrainz.png', 'no_coverArt.png', 'no_videocoverArt.png', 'repeat_off.png', 'repeat_on.png', 'saver_off.png', 'saver_on.png', 'shuffle_off.png', 'shuffle_on.png'):  # check Png
-					if req not in flist:
-						failed = path + '/' + req
-						break
-		except Exception as e:
-			LOG('YampScreen: checkSkinFiles: EXCEPT skinReqPng: %s' % (str(e)), 'err')
-		try:
-			if not failed:
-				for req in ('prov_no.png', 'prov_mp3.png', 'prov_flac.png', 'prov_file.png', 'prov_lrclib.png', 'prov_mp4.png', 'prov_m4a.png', 'prov_ogg.png', 'prov_lyricsdir.png', 'prov_fileany.png', 'prov_filealbum.png', 'prov_deezer.png', 'prov_filetitle.png'):  # check Png Provider
-					if req not in flist:
-						failed = path + '/prov/' + req
-						break
-		except Exception as e:
-			LOG('YampScreen: checkSkinFiles: EXCEPT skinReqPngProv: %s' % (str(e)), 'err')
-		try:
-			if not failed:
-				for req in ('music_m4a.png', 'music_mp2.png', 'music_mp3.png', 'music_wav.png', 'music_wma.png', 'music_ogg.png', 'music_flac.png', 'movie_ts.png', 'movie_avi.png', 'movie_divx.png', 'movie_m4v.png', 'movie_mpg.png', 'movie_mpeg.png', 'movie_mkv.png', 'movie_mp4.png', 'movie_mov.png', 'movie_m2ts.png', 'movie_flv.png', 'movie_mwv.png', 'playl_m3u.png', 'playl_e2pls.png', 'picture_jpg.png', 'picture_jpeg.png', 'picture_png.png', 'picture_bmp.png', 'dir.png'):  # check Png Filelist
-					if req not in flist:
-						failed = path + '/filelist/' + req
-						break
-		except Exception as e:
-			LOG('YampScreen: checkSkinFiles: EXCEPT skinReqPngFile: %s' % (str(e)), 'err')
-		try:
-			if not failed and (skin == 'default' or skin == 'defaultTV' or skin == 'custom'):
-				for req in ('Bg_181517_trans.png', 'black.png', 'smallshadowline.png',):
-					if req not in flist:
-						failed = path + '/' + req
-						break
-		except Exception as e:
-			LOG('YampScreen: checkSkinFiles: EXCEPT skinReqPngHD: %s' % (str(e)), 'err')
-		try:
-			if not failed and (skin == 'fhd' or skin == 'fhdCoffee' or skin == 'fhdCustom'):
-				for req in ('Bg_181517_trans.png', 'black.png', 'smallshadowline_1920.png'):
-					if req not in flist:
-						failed = path + '/' + req
-						break
-		except Exception as e:
-			LOG('YampScreen: checkSkinFiles: EXCEPT skinReqPngFHD: %s' % (str(e)), 'err')
-		return failed, oldCustom
-
-	def checkCustomSkins(self):
-		configSkin, newSkin, missing, oldCustom = "", "", "", ""
-		try:
-			configSkin = newSkin = config.plugins.yampmusicplayer.yampSkin.value
-			missing, oldCustom = self.checkSkinFiles(configSkin)
-			if missing:
-				if configSkin == 'custom':
-					newSkin = 'default'
-				elif configSkin == 'fhdCustom':
-					newSkin = 'fhd'
-			config.plugins.yampmusicplayer.yampSkin.value = newSkin
-			config.plugins.yampmusicplayer.yampSkin.save()
-			return configSkin, newSkin, missing, oldCustom
-		except Exception as e:
-			LOG('YampScreen: checkCustomSkins: EXCEPT: %s' % (str(e)), 'err')
-		return configSkin, newSkin, missing, oldCustom
-
-	def getSkinName(self, skin):
-		try:
-			if skin == 'default':
-				return skinTexts[0]
-			elif skin == 'defaultTV':
-				return skinTexts[1]
-			elif skin == 'custom':
-				return skinTexts[2]
-			elif skin == 'fhd':
-				return skinTexts[3]
-			elif skin == 'fhdCoffee':
-				return skinTexts[4]
-			elif skin == 'fhdCustom':
-				return skinTexts[4]
-		except Exception as e:
-			LOG('YampScreen: getSkinName: EXCEPT: %s' % (str(e)), 'err')
+	def isOldCustomSkin(self):  # own skin without the file for the actual version
+		skin = config.plugins.yampmusicplayer.yampSkin.value
+		return "custom" in skin.lower() and not isfile(join(yampDir, "skins", skin, f"V{__version__}.ver"))
 
 	def lockShow(self):
 		pass
@@ -561,9 +442,6 @@ class YampScreenV33(Screen, InfoBarBase, InfoBarSeek, InfoBarNotifications, Help
 
 	def findPigElement(self):
 		self.pigElement = None
-		skin = config.plugins.yampmusicplayer.yampSkin.value
-		if skin == 'default' or skin == 'defaultDreamOS':
-			return
 		try:
 			for element in self.renderer:
 				if "eVideoWidget" in str(vars(element)):
@@ -625,7 +503,7 @@ class YampScreenV33(Screen, InfoBarBase, InfoBarSeek, InfoBarNotifications, Help
 		except Exception as e:
 			LOG('YampScreen: layoutFinished: updatePlaylistInfo: EXCEPT: %s' % (str(e)), 'err')
 		try:
-			self.createLcdCoverImage(join(yampDir, "skins", config.plugins.yampmusicplayer.yampSkin.value, 'no_coverArt.png'))
+			self.createLcdCoverImage(getSkinFile("no_coverArt.png"))
 		except Exception as e:
 			LOG('YampScreen: layoutFinished: createLcdCoverImage: EXCEPT: %s' % (str(e)), 'err')
 		self.startupTimer.start(1000, True)
@@ -2286,20 +2164,7 @@ class YampScreenV33(Screen, InfoBarBase, InfoBarSeek, InfoBarNotifications, Help
 				self.movedown()
 
 	def startupChecks(self):
-		if self.skinChangedMissing:
-			try:
-				if self.configSkin == self.newSkin:
-					msg = _('Attention! Crash possible!\n\nIn actual skin <%s> the file %s\nis missing\n\nPlease check and repair!') % (self["actskin"].getText(), self.skinChangedMissing)
-					msgboxType = MessageBox.TYPE_ERROR
-				else:
-					self["actskin"].setText(self.getSkinName(self.newSkin))
-					msg = _('Skin changed to\n\n<%s>,  as\n\n%s\n\n(and maybe more) not existing') % (self.getSkinName(self.newSkin), self.skinChangedMissing)
-					msgboxType = MessageBox.TYPE_INFO
-
-				self.session.open(MessageBox, msg, type=msgboxType, timeout=30)
-			except Exception as e:
-				LOG('YampScreen: startupChecks: MessageBox EXCEPT: %s' % (str(e)), 'err')
-		if self.oldCustomSkin:
+		if self.isOldCustomSkin():
 			msg = _('This custom skin most likely has been copied from an old version, and probably is not up-to-date.\n\nIt is recommended to switch to a standard skin and check and revise the custom skin (compare it with the according standard skin)!')
 			msgboxType = MessageBox.TYPE_INFO
 			self.session.open(MessageBox, msg, type=msgboxType, timeout=30)
@@ -2531,7 +2396,7 @@ class YampScreenV33(Screen, InfoBarBase, InfoBarSeek, InfoBarNotifications, Help
 					cursor.execute("SELECT title_id, title, filename, Titles.artist_id, Artists.artist, Titles.album_id, Albums.album, Titles.genre_id, Genres.genre, date, length, tracknr, sref FROM Titles INNER JOIN Artists ON Titles.artist_id = Artists.artist_id INNER JOIN Albums ON Titles.album_id = Albums.album_id INNER JOIN Genres ON Titles.genre_id = Genres.genre_id WHERE Titles.album_id = %d ORDER BY tracknr, filename;" % (query))
 					for row in cursor:
 						if row[11] > 999:
-							txtTrack = str(row[11] / 1000) + '-' + str(row[11] % 1000)
+							txtTrack = str(row[11] // 1000) + '-' + str(row[11] % 1000)
 						else:
 							txtTrack = str(row[11])
 						self.dblist.append(DblistEntryComponent(txtTrack + '. ', titleID=row[0], title=row[1], filename=row[2], artistID=row[3], artist=row[4], albumID=row[5], album=row[6], genreID=row[7], genre=row[8], date=row[9], length=row[10], tracknr=row[11], ref=row[12]))
@@ -3852,10 +3717,10 @@ class YampScreenV33(Screen, InfoBarBase, InfoBarSeek, InfoBarNotifications, Help
 			msgEnd = _('\n\nwill be overwitten.\n\nDo you agree?')
 			f1, f2, msg = "", "", ""
 			if lcdXmlChanged:
-				f1 = join(yampDir, "skins", config.plugins.yampmusicplayer.yampSkin.value, 'YampLCD.xml')
+				f1 = getSkinFile("YampLCD.xml")
 				msg = msgStart + _('the file\n\n%s') % (f1) + msgEnd
 			if lcdRunningChanged:
-				f2 = join(yampDir, "skins", config.plugins.yampmusicplayer.yampSkin.value, 'YampLcdRunning.xml')
+				f2 = getSkinFile("YampLcdRunning.xml")
 				msg = msgStart + _('the file\n\n%s') % (f2) + msgEnd
 			if lcdXmlChanged and lcdRunningChanged:
 				msg = msgStart + _('the files\n\n%s\nand\n%s') % (f1, f2) + msgEnd
@@ -3923,7 +3788,7 @@ class YampScreenV33(Screen, InfoBarBase, InfoBarSeek, InfoBarNotifications, Help
 		self.setScreensaverBg()
 
 	def msgWriteLcdFilesFailed(self, which):
-		filename = join(yampDir, "skins", config.plugins.yampmusicplayer.yampSkin.value, which)
+		filename = getSkinFile(which)
 		msg = _('Box display configuration file\n\n%s\n\ncould not be written!\n\nWrite protected? Wrong format?\n\nIf not corrected, changes will be lost...') % (filename)
 		self.session.open(MessageBox, msg, type=MessageBox.TYPE_ERROR, timeout=30)
 # -------------------- Update methods for title info and cover
@@ -4011,7 +3876,7 @@ class YampScreenV33(Screen, InfoBarBase, InfoBarSeek, InfoBarNotifications, Help
 			name, pix = self.getCoverArtFile()
 			if self.lyricsScreenActive:
 				self.coverChangedLyrics = True  # for Lyrics
-			self.createLcdCoverImage(join(yampDir, "skins", config.plugins.yampmusicplayer.yampSkin.value, 'no_coverArt.png'))
+			self.createLcdCoverImage(getSkinFile("no_coverArt.png"))
 			return
 		self["coverArt"].showCoverArt(filename)
 		name, pix = self.getCoverArtFile()
@@ -4995,7 +4860,7 @@ class YampScreenV33(Screen, InfoBarBase, InfoBarSeek, InfoBarNotifications, Help
 				lenList = len(self.artistBgPicsList)
 				if lenList > 0:
 					txt = _("Artist-Art-Pictures\ndownloading: ")
-					if config.plugins.yampmusicplayer.yampSkin.value.startswith("fhd"):
+					if not isHdSkin():
 						txt = txt + '\n'
 					txt = txt + str(self.fanartNumberDl - lenList + 1) + ' / ' + str(self.fanartNumberDl)
 				else:
@@ -5062,7 +4927,7 @@ class YampScreenV33(Screen, InfoBarBase, InfoBarSeek, InfoBarNotifications, Help
 		artistlist = []
 		try:
 			txt = _('trying to get ')
-			if config.plugins.yampmusicplayer.yampSkin.value.startswith("fhd"):
+			if not isHdSkin():
 				txt = txt + '\n'
 			txt = txt + 'MbID\nMusicbrainz-ID...'
 			self.showFanartNumberDl(txt)
@@ -5561,12 +5426,7 @@ databaseActions = YampDbActions()  # Build instance of YampDbActions class
 class YampDatabaseScreenV33(Screen):
 	def __init__(self, session, func, dir, recursive=False):
 		Screen.__init__(self, session)
-		xmlfile = join(yampDir, "skins", config.plugins.yampmusicplayer.yampSkin.value, "YampDatabase.xml")
-		if not exists(xmlfile):
-			LOG('YampDatabaseScreenV33: __init__: File not found: "%s"' % xmlfile, 'err')
-			return
-		with open(xmlfile, 'r') as f:
-			self.skin = f.read()
+		self.skin = readSkin("YampDatabase.xml")
 		self.func = func
 		self.dir = dir
 		self.recursive = recursive

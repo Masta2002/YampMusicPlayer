@@ -1,8 +1,8 @@
 <!-- Yamp V3.3.1 Full HD Skin 'Coffee' by @ekremtt 13.01.2024   last change: AlfredENeumann 15.03.2024-->
 
-<screen name="YampSelectPathScreenV33" position="0,0" size="1920,1080" backgroundColor="transparent" flags="wfNoBorder" >
+<screen name="YampSelectPathScreenV33" resolution="1920,1080" position="0,0" size="1920,1080" backgroundColor="transparent" flags="wfNoBorder" >
 <!-- Hintergründe  -->
-	<ePixmap pixmap="/usr/lib/enigma2/python/Plugins/Extensions/YampMusicPlayer/skins/fhdCoffee/bg_yamp_2.png" position="0,0" size="1920,1080" zPosition="-4" alphatest="off" />
+	<ePixmap pixmap="/usr/lib/enigma2/python/Plugins/Extensions/YampMusicPlayer/skins/fhdCoffee/bg_yamp_2.png" position="0,0" size="1920,1080" zPosition="-4" alphatest="off" scale="1" />
 	<eLabel position="55,168" size="1370,50" backgroundColor="#4C453F" zPosition="-1" />
 	<eLabel position="75,220" size="1330,830" backgroundColor="#59514A" zPosition="-1" />
 
@@ -15,7 +15,7 @@
 		<convert type="ClockToText">Format:%A %e. %b %Y</convert>
 	</widget>
 
-	<ePixmap pixmap="/usr/lib/enigma2/python/Plugins/Extensions/YampMusicPlayer/common/yamp2.png" position="1570,880" size="200,100" zPosition="3" transparent="1" alphatest="on" />
+	<ePixmap pixmap="/usr/lib/enigma2/python/Plugins/Extensions/YampMusicPlayer/common/yamp2.png" position="1570,880" size="200,100" zPosition="3" transparent="1" alphatest="on" scale="1" />
 	
 	<eLabel position="105,317" size="1270,3" backgroundColor="#808080" zPosition="3" transparent="0" /><!-- separator line target / filelist  00474444-->
 

@@ -1,8 +1,8 @@
 <!-- Yamp V3.3.1 Full HD Skin 'Coffee' by @ekremtt 13.01.2024   last change: AlfredENeumann 13.03.2024-->
 
-<screen name="YampDatabaseScreenV33" position="0,0" size="1920,1080" zPosition="10" backgroundColor="transparent" flags="wfNoBorder">
+<screen name="YampDatabaseScreenV33" resolution="1920,1080" position="0,0" size="1920,1080" zPosition="10" backgroundColor="transparent" flags="wfNoBorder">
 <!-- Hintergründe  -->
-	<ePixmap pixmap="/usr/lib/enigma2/python/Plugins/Extensions/YampMusicPlayer/skins/fhdCoffee/bg_yamp_2.png" position="0,0" size="1920,1080" zPosition="-4" alphatest="off" />
+	<ePixmap pixmap="/usr/lib/enigma2/python/Plugins/Extensions/YampMusicPlayer/skins/fhdCoffee/bg_yamp_2.png" position="0,0" size="1920,1080" zPosition="-4" alphatest="off" scale="1" />
 	<eLabel position="55,168" size="1370,50" backgroundColor="#4C453F" zPosition="-1" />
 	<eLabel position="75,220" size="1330,830" backgroundColor="#59514A" zPosition="-1" />
 
