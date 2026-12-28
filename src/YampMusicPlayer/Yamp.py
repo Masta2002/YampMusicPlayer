@@ -68,7 +68,7 @@ from .YampConfig import YampConfigScreenV33
 from .YampDatabaseList import DblistEntryComponent, DblistStackEntry, YampDatabaseList
 from .YampFileFunctions import readRcButtonTexts, writeLcd, writeLcdRunning
 from .YampFileList import YampFileList
-from .YampGlobals import ALBUMLIST, ALBUMTITLELIST, ARTISTALBUMLIST, ARTISTLIST, ARTISTTITLELIST, COVER_EXTENSIONS, COVER_MAXINDEX, COVERS_ALB, COVERS_DIRANY, COVERS_FLAC, COVERS_ONLINE, COVERS_M4A, COVERS_MP3, COVERS_MP4, COVERS_NO, COVERS_OGG, COVERS_TITLE, DATEALBUMLIST, DATELIST, DATETITLELIST, GENREALBUMLIST, GENRELIST, GENRETITLELIST, LYRICSS_NO, MEDIA_EXTENSIONS, MENULIST, PLAYLIST_EXTENSIONS, PLAYLISTLIST, SEARCHALBUMLIST, SEARCHALBUMTITLELIST, SEARCHARTISTLIST, SEARCHARTISTTITLELIST, SEARCHDATELIST, SEARCHFILELIST, SEARCHGENRELIST, SEARCHPLAYLISTLIST, SEARCHTITLELIST, STATE_NONE, STATE_PAUSE, STATE_PLAY, STATE_STOP, THREAD_FINISHED, THREAD_WORKING, TITLELIST, yampDir, yampTitlecaseNochange
+from .YampGlobals import ALBUMLIST, ALBUMTITLELIST, APPLE_COUNTRIES, ARTISTALBUMLIST, ARTISTLIST, ARTISTTITLELIST, COVER_EXTENSIONS, COVER_MAXINDEX, COVER_SOURCES, COVERS_ALB, COVERS_APPLE, COVERS_DIRANY, COVERS_FLAC, COVERS_ONLINE, COVERS_M4A, COVERS_MP3, COVERS_MP4, COVERS_NO, COVERS_OGG, COVERS_TITLE, DATEALBUMLIST, DATELIST, DATETITLELIST, GENREALBUMLIST, GENRELIST, GENRETITLELIST, LYRICSS_NO, MEDIA_EXTENSIONS, MENULIST, PLAYLIST_EXTENSIONS, PLAYLISTLIST, SEARCHALBUMLIST, SEARCHALBUMTITLELIST, SEARCHARTISTLIST, SEARCHARTISTTITLELIST, SEARCHDATELIST, SEARCHFILELIST, SEARCHGENRELIST, SEARCHPLAYLISTLIST, SEARCHTITLELIST, STATE_NONE, STATE_PAUSE, STATE_PLAY, STATE_STOP, THREAD_FINISHED, THREAD_WORKING, TITLELIST, yampDir, yampTitlecaseNochange
 from .YampHelp import YampHelpScreenV33
 from .YampLyrics import YampLyricsScreenV33
 from .YampLyricsFunctions import getLyricsID3, searchLyricsfromFiles, textToList
@@ -175,6 +175,7 @@ class YampScreenV33(YampLcdText, Screen, YampClock, InfoBarBase, InfoBarSeek, In
 		self["clockBackground"] = Pixmap()
 		self["dateBackground"] = Pixmap()
 		self["songInfoBg"] = Boolean(True)
+		self["videoSize"] = Label("")  # next to the video preview
 		self["session.CurrentService"] = Boolean(False)
 		self["karaoke"] = Boolean(False)
 		self["karaokeBig"] = Boolean(False)
@@ -191,6 +192,10 @@ class YampScreenV33(YampLcdText, Screen, YampClock, InfoBarBase, InfoBarSeek, In
 		self.screenSaverTimer.callback.append(self.screenSaverStartTimeout)
 		self.coverScrollTimer = eTimer()
 		self.coverScrollTimer.callback.append(self.coverScrollTimerTimeout)
+		self.scrollTimer = eTimer()
+		self.scrollTimer.callback.append(self.showScrolledEntry)
+		self.artistChoiceTimer = eTimer()
+		self.artistChoiceTimer.callback.append(self.closeArtistChoice)
 		self.nextSlideTimer = eTimer()
 		self.nextSlideTimer.callback.append(self.nextSlide)
 		self.screenSaverManTimer = eTimer()
@@ -366,6 +371,7 @@ class YampScreenV33(YampLcdText, Screen, YampClock, InfoBarBase, InfoBarSeek, In
 		self["playLenRem"] = Label("00:00:00")
 		self.__event_tracker = ServiceEventTracker(screen=self, eventmap={
 				iPlayableService.evUpdatedInfo: self.__evUpdatedInfo,
+				iPlayableService.evVideoSizeChanged: self.updateVideoSize,
 				iPlayableService.evUser + 10: self.__evAudioDecodeError,
 				iPlayableService.evUser + 11: self.__evVideoDecodeError,
 				iPlayableService.evUser + 12: self.__evPluginError,
@@ -428,6 +434,14 @@ class YampScreenV33(YampLcdText, Screen, YampClock, InfoBarBase, InfoBarSeek, In
 				self.pigElement.show()
 			else:
 				self.pigElement.hide()
+		self.updateVideoSize()
+
+	def updateVideoSize(self):
+		service = self.session.nav.getCurrentService() if self.videoPreviewOn else None
+		info = service and service.info()
+		width = info.getInfo(iServiceInformation.sVideoWidth) if info else 0
+		height = info.getInfo(iServiceInformation.sVideoHeight) if info else 0
+		self["videoSize"].setText(f"{width}\nx\n{height}" if width > 0 and height > 0 else "")
 
 # Start and end methods, handle some events from e2
 	def layoutFinished(self):
@@ -843,7 +857,7 @@ class YampScreenV33(YampLcdText, Screen, YampClock, InfoBarBase, InfoBarSeek, In
 
 	def cleanup(self):
 		self.isClosed = True  # answers from the internet can still arrive
-		for name in ("screenSaverTimer", "coverScrollTimer", "nextSlideTimer", "screenSaverManTimer", "eofbugTimer", "gapTimer", "startupTimer", "blankVideoTimer", "fanartDlTimer", "fanartDisplayTimer", "karaokeTimer", "karaokeMaxtimeTimer"):
+		for name in ("screenSaverTimer", "coverScrollTimer", "scrollTimer", "artistChoiceTimer", "nextSlideTimer", "screenSaverManTimer", "eofbugTimer", "gapTimer", "startupTimer", "blankVideoTimer", "fanartDlTimer", "fanartDisplayTimer", "karaokeTimer", "karaokeMaxtimeTimer"):
 			getattr(self, name).stop()
 			delattr(self, name)
 		for file in listdir('/tmp/'):
@@ -1462,7 +1476,7 @@ class YampScreenV33(YampLcdText, Screen, YampClock, InfoBarBase, InfoBarSeek, In
 	def pagedown(self):
 		if not self.screenSaverActive and not self.isVideoFullScreen:
 			self[self.currList].pageDown()
-			self.checkCoverScroll()
+			self.checkCoverScroll(moving=True)
 			self.updatePlaylistInfo()
 			self.updateLCDInfo()
 		if not self.currentIsVideo or self.videoStartMode != "manual":
@@ -1472,7 +1486,7 @@ class YampScreenV33(YampLcdText, Screen, YampClock, InfoBarBase, InfoBarSeek, In
 	def pageup(self):
 		if not self.screenSaverActive and not self.isVideoFullScreen:
 			self[self.currList].pageUp()
-			self.checkCoverScroll()
+			self.checkCoverScroll(moving=True)
 			self.updatePlaylistInfo()
 			self.updateLCDInfo()
 		if not self.currentIsVideo or self.videoStartMode != "manual":
@@ -1499,10 +1513,21 @@ class YampScreenV33(YampLcdText, Screen, YampClock, InfoBarBase, InfoBarSeek, In
 					seconds = seconds * 60 + (int(x) if x.isdigit() else 0)
 				self.songLengths[path] = seconds
 
-	def checkCoverScroll(self):
+	def checkCoverScroll(self, moving=False):
 		if config.plugins.yampmusicplayer.coverScrollTime.value == 0:
 			return
 		self.startcoverScrollTimer()
+		if moving:
+			self.scrollTimer.start(300, True)  # tags and cover are only read when the selection stays on an entry
+		else:
+			self.showSelectedEntry()
+
+	def showScrolledEntry(self):
+		self.showSelectedEntry()
+		self.updateLCDInfo()
+
+	def showSelectedEntry(self):
+		self.scrollTimer.stop()
 		if self.screenSaverActive or self.isVideoFullScreen:
 			return
 		if self.currList == "playlist":
@@ -1523,7 +1548,7 @@ class YampScreenV33(YampLcdText, Screen, YampClock, InfoBarBase, InfoBarSeek, In
 		if not self.screenSaverActive and not self.isVideoFullScreen:
 			self[self.currList].up()
 			self.updatePlaylistInfo()
-			self.checkCoverScroll()
+			self.checkCoverScroll(moving=True)
 			self.updateLCDInfo()
 		if not self.currentIsVideo or self.videoStartMode != "manual":
 			self.resetScreenSaverTimer()
@@ -1533,7 +1558,7 @@ class YampScreenV33(YampLcdText, Screen, YampClock, InfoBarBase, InfoBarSeek, In
 		if not self.screenSaverActive and not self.isVideoFullScreen:
 			self[self.currList].down()
 			self.updatePlaylistInfo()
-			self.checkCoverScroll()
+			self.checkCoverScroll(moving=True)
 			self.updateLCDInfo()
 		if not self.currentIsVideo or self.videoStartMode != "manual":
 			self.resetScreenSaverTimer()
@@ -1543,7 +1568,7 @@ class YampScreenV33(YampLcdText, Screen, YampClock, InfoBarBase, InfoBarSeek, In
 		if not self.isVideoFullScreen:
 			if not self.screenSaverActive:
 				self[self.currList].moveToIndex(0)
-				self.checkCoverScroll()
+				self.checkCoverScroll(moving=True)
 				self.updatePlaylistInfo()
 				self.updateLCDInfo()
 			self.resetScreenSaverTimer()
@@ -1552,7 +1577,7 @@ class YampScreenV33(YampLcdText, Screen, YampClock, InfoBarBase, InfoBarSeek, In
 		if not self.isVideoFullScreen:
 			if not self.screenSaverActive:
 				self[self.currList].moveToIndex(len(self[self.currList]) - 1)
-				self.checkCoverScroll()
+				self.checkCoverScroll(moving=True)
 				self.updatePlaylistInfo()
 				self.updateLCDInfo()
 			self.resetScreenSaverTimer()
@@ -2885,7 +2910,7 @@ class YampScreenV33(YampLcdText, Screen, YampClock, InfoBarBase, InfoBarSeek, In
 		name, pix = self.getCoverArtFile()
 		if self.lyricsScreenActive:
 			self.coverChangedLyrics = True  # for Lyrics
-		if num == COVERS_ONLINE:
+		if num in (COVERS_ONLINE, COVERS_APPLE):
 			self.saveCoverAuto(name)
 		self.createLcdCoverImage(name)
 
@@ -2944,48 +2969,68 @@ class YampScreenV33(YampLcdText, Screen, YampClock, InfoBarBase, InfoBarSeek, In
 		self.coverChanged(filename)
 		self.searchCoverOnline(artist, album, title, prioList)
 
-	# Search cover at deezer.com
+	# Search cover at deezer.com and apple.com
 	def searchCoverOnline(self, artist, album, title, prioList):
-		if "coverGoogle" not in prioList:  # the value of the setting is still the old one
+		if not artist or artist == "n/a" or self.checkIsVideo(self.infoPath) and not config.plugins.yampmusicplayer.searchGoogleCoverVideo.value:
 			return
-		prio = prioList.index("coverGoogle") + 1
-		if self.coverFoundPrio < prio or self.checkIsVideo(self.infoPath) and not config.plugins.yampmusicplayer.searchGoogleCoverVideo.value:
-			return
-		if artist and artist != "n/a":
-			searches = [(kind, name) for kind, name in (("album", album), ("track", title)) if name and name != "n/a"]
-			self.askDeezer(prio, self.requestNum, artist, searches)
+		sources = {}
+		for prio, value in enumerate(prioList, 1):
+			for source in COVER_SOURCES.get(value, ()):
+				sources.setdefault(source, prio)
+		names = [(kind, name) for kind, name in (("album", album), ("track", title)) if name and name != "n/a"]
+		self.askCoverSource(artist, self.requestNum, [(prio, source, *x) for source, prio in sources.items() if prio <= self.coverFoundPrio for x in names])
 
-	def askDeezer(self, prio, requestNum, artist, searches):
+	def askCoverSource(self, artist, requestNum, searches):
 		if searches:
-			kind, name = searches[0]
-			callback = boundFunction(self.deezerFound, prio, requestNum, artist, searches)
-			loadUrl(self, f"https://api.deezer.com/search/{kind}", params={"q": f"{artist} {name}", "limit": 10}, callback=callback, fail=self.coverOnlineFailed)
+			prio, source, kind, name = searches[0]
+			if source == "deezer":
+				url = f"https://api.deezer.com/search/{kind}"
+				params = {"q": f"{artist} {name}", "limit": 10}
+			else:
+				url = "https://itunes.apple.com/search"
+				params = {"term": f"{artist} {name}", "entity": "album" if kind == "album" else "song", "limit": 10}
+				country = config.osd.language.value[-2:].upper()
+				if country in APPLE_COUNTRIES:
+					params["country"] = country
+			callback = boundFunction(self.coverSourceFound, artist, requestNum, searches)
+			loadUrl(self, url, params=params, callback=callback, fail=boundFunction(self.coverSourceFailed, artist, requestNum, searches))
 
-	def deezerFound(self, prio, requestNum, artist, searches, response):
+	def getCoverEntries(self, source, kind, data):  # address of the picture, artist, album or title
+		if source == "deezer":
+			entries = [(x.get("cover_big") or x.get("album", {}).get("cover_big"), x.get("artist", {}).get("name"), x.get("title")) for x in data.get("data", [])]
+		else:
+			nameKey = "collectionName" if kind == "album" else "trackName"
+			entries = [((x.get("artworkUrl100") or "").replace("/100x100bb.", "/500x500bb."), x.get("artistName"), x.get(nameKey)) for x in data.get("results", [])]
+		return entries
+
+	def coverSourceFound(self, artist, requestNum, searches, response):
 		if self.requestNum != requestNum:
 			return  # another title in the meantime
-		name = searches[0][1]
+		prio, source, kind, name = searches[0]
 		try:
-			entries = response.json().get("data", [])
+			entries = self.getCoverEntries(source, kind, response.json())
 		except ValueError as e:
-			self.coverOnlineFailed(str(e))
+			self.coverSourceFailed(artist, requestNum, searches, str(e))
 			return
-		for entry in entries:
-			url = entry.get("cover_big") or entry.get("album", {}).get("cover_big")
-			if url and isSameName(entry.get("artist", {}).get("name", ""), artist) and isSameName(entry.get("title", ""), name):
+		for url, entryArtist, entryName in entries:
+			if url and isSameName(entryArtist or "", artist) and isSameName(entryName or "", name):
 				filename = "/tmp/.coverartonline%s.jpg" % self.coverIndex
 				self.coverIndex = (self.coverIndex + 1) % COVER_MAXINDEX
-				loadUrl(self, url, filename, callback=boundFunction(self.coverDownloadFinished, filename, prio, requestNum), fail=self.coverOnlineFailed)
+				callback = boundFunction(self.coverDownloadFinished, filename, prio, requestNum, COVERS_APPLE if source == "apple" else COVERS_ONLINE)
+				loadUrl(self, url, filename, callback=callback, fail=boundFunction(self.coverSourceFailed, artist, requestNum, searches))
 				break
 		else:
-			self.askDeezer(prio, requestNum, artist, searches[1:])
+			self.askCoverSource(artist, requestNum, searches[1:])
 
-	def coverOnlineFailed(self, errMsg):
-		LOG(f"YampScreen: coverOnlineFailed: {errMsg}", "err")
-
-	def coverDownloadFinished(self, filename, prio, requestNum, result):
+	def coverSourceFailed(self, artist, requestNum, searches, errMsg):
+		source = searches[0][1]
+		LOG(f"YampScreen: coverSourceFailed: {source}: {errMsg}", "err")
 		if self.requestNum == requestNum:
-			self.pixNumCover = COVERS_ONLINE
+			self.askCoverSource(artist, requestNum, [x for x in searches if x[1] != source])
+
+	def coverDownloadFinished(self, filename, prio, requestNum, number, result):
+		if self.requestNum == requestNum:
+			self.pixNumCover = number
 			self.coverFoundPrio = prio
 			self.coverChanged(filename)
 
@@ -3579,13 +3624,22 @@ class YampScreenV33(YampLcdText, Screen, YampClock, InfoBarBase, InfoBarSeek, In
 			menu = [(", ".join(y for y in x[:6] if y), x[6]) for x in artistlist]
 			title = _('Several Artists %s found at musicbrainz.org, please select Artist') % (self.artistFanartDl)
 			width = max(len(title), max(len(x[0]) for x in menu) + 10)
-			self.session.openWithCallback(boundFunction(self.showArtistSelectionCB, artistId), ChoiceBox, title=title.ljust(width) + '.', list=menu)
+			self.artistChoice = self.session.openWithCallback(boundFunction(self.showArtistSelectionCB, artistId), ChoiceBox, title=title.ljust(width) + '.', list=menu)
+			self.artistChoiceTimer.start(30000, True)  # the music goes on, maybe nobody is there
 		else:
 			mbid = artistlist[0][6] if artistlist else None
 			self.writeMbidToDb(mbid, artistId)
 			self.getArtistPicsCB(artistId, mbid)
 
+	def closeArtistChoice(self):
+		if self.session.current_dialog is self.artistChoice:
+			self.artistChoice.close(None)
+		else:
+			self.artistChoiceTimer.start(5000, True)  # another screen is open above it
+
 	def showArtistSelectionCB(self, artistId, choice):
+		self.artistChoiceTimer.stop()
+		self.artistChoice = None
 		mbid = choice[1] if choice else None
 		self.writeMbidToDb(mbid, artistId)
 		self.getArtistPicsCB(artistId, mbid)

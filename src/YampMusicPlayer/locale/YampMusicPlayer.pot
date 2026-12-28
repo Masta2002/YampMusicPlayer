@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: YampMusicPlayer\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-28 16:46+0100\n"
+"POT-Creation-Date: 2026-12-28 18:53+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -148,6 +148,9 @@ msgstr ""
 msgid "AUDIO"
 msgstr ""
 
+msgid "About YAMP Music Player"
+msgstr ""
+
 #, python-format
 msgid "Access to %s failed."
 msgstr ""
@@ -216,6 +219,9 @@ msgstr ""
 msgid "Artist and Title"
 msgstr ""
 
+msgid "Artist art"
+msgstr ""
+
 msgid ""
 "Artist-Art-Pictures\n"
 "downloading: "
@@ -241,6 +247,9 @@ msgid "Audio always"
 msgstr ""
 
 msgid "Audio only on Start only"
+msgstr ""
+
+msgid "Authors"
 msgstr ""
 
 msgid "Auto move Off"
@@ -345,6 +354,9 @@ msgid ""
 "Wrong formatted?\n"
 "\n"
 "Selection of box-display size <custom> disabled."
+msgstr ""
+
+msgid "Cover"
 msgstr ""
 
 msgid "Cover color"
@@ -625,6 +637,9 @@ msgstr ""
 msgid "Include subdirs in slideshow (custom or artwork) directory"
 msgstr ""
 
+msgid "Info"
+msgstr ""
+
 msgid "Insert Blank Video after Video"
 msgstr ""
 
@@ -667,10 +682,16 @@ msgstr ""
 msgid "Layout of Title of Filelist"
 msgstr ""
 
+msgid "License"
+msgstr ""
+
 msgid "Line number for scrolling (this line stays selected)"
 msgstr ""
 
 msgid "List of Storage Devices"
+msgstr ""
+
+msgid "Lyrics"
 msgstr ""
 
 msgid ""
@@ -845,6 +866,9 @@ msgid "No time data in lyrics, no time offset option"
 msgstr ""
 
 msgid "OK"
+msgstr ""
+
+msgid "OK: opens or closes this section"
 msgstr ""
 
 msgid "Offset for lyrics display while playing (milliseconds)"
@@ -1139,6 +1163,9 @@ msgstr ""
 msgid "Skin"
 msgstr ""
 
+msgid "Skins"
+msgstr ""
+
 msgid "Slide is the last slide and can not be removed"
 msgstr ""
 
@@ -1152,6 +1179,9 @@ msgid "Sort Playlist Z-A"
 msgstr ""
 
 msgid "Sorting of screensaver pictures"
+msgstr ""
+
+msgid "Source code"
 msgstr ""
 
 msgid "Standard Screensaver"
@@ -1188,6 +1218,9 @@ msgid "Text horiz. alignment line(s) 1(..3)"
 msgstr ""
 
 msgid "Text length line(s) 1(..3)"
+msgstr ""
+
+msgid "Thanks to"
 msgstr ""
 
 msgid "The database is empty. Online-search for fanart-pictures has been deactivated. To get all advantages from the database, think about adding files to it... As long as the online search is deactivated, you will not see this message again!"
@@ -1246,6 +1279,9 @@ msgstr ""
 msgid "Track-No"
 msgstr ""
 
+msgid "Translators"
+msgstr ""
+
 msgid "Tv PL endless, TvLong shuffle"
 msgstr ""
 
@@ -1259,6 +1295,9 @@ msgid "Unsort Playlist"
 msgstr ""
 
 msgid "Use single directory for lyrics"
+msgstr ""
+
+msgid "Version"
 msgstr ""
 
 msgid ""
@@ -2505,7 +2544,7 @@ msgstr ""
 
 msgid ""
 "recommended = default:\n"
-"search online at deezer.com"
+"search online at deezer.com, then apple.com"
 msgstr ""
 
 msgid ""
@@ -2579,7 +2618,13 @@ msgstr ""
 msgid "search in lyrics-directory"
 msgstr ""
 
+msgid "search online at apple.com"
+msgstr ""
+
 msgid "search online at deezer.com"
+msgstr ""
+
+msgid "search online at deezer.com, then apple.com"
 msgstr ""
 
 msgid "search online at lrclib.net"

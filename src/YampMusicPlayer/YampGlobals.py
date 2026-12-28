@@ -57,7 +57,7 @@ SEARCHALBUMTITLELIST = 28
 THREAD_WORKING = 1
 THREAD_FINISHED = 2
 # Cover Search
-COVERS_NO = 10
+COVERS_NO = 11
 COVERS_MP3 = 1
 COVERS_FLAC = 2
 COVERS_DIRANY = 3
@@ -67,7 +67,10 @@ COVERS_MP4 = 6
 COVERS_M4A = 7
 COVERS_TITLE = 8
 COVERS_OGG = 9
+COVERS_APPLE = 10
 COVER_MAXINDEX = 10
+COVER_SOURCES = {"coverGoogle": ("deezer", "apple"), "coverDeezer": ("deezer",), "coverApple": ("apple",)}  # the first value is still the one of old settings
+APPLE_COUNTRIES = {"AT", "CH", "CZ", "DE", "DK", "ES", "FI", "FR", "GB", "GR", "HU", "IT", "NL", "NO", "PL", "PT", "SE", "SK", "TR"}  # an unknown one is an error there
 # Lyrics_Search
 LYRICSS_NO = 11
 LYRICSS_MP3 = 1

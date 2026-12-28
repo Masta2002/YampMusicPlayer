@@ -25,7 +25,7 @@ from mutagen.id3 import ID3
 from mutagen.mp4 import MP4
 from Components.config import config
 from .YampGlobals import LYRICSS_NO, LYRICSS_MP3, LYRICSS_MP4, LYRICSS_M4A, LYRICSS_FLAC
-from .YampCommonFunctions import readID3Infos, readTextFile
+from .YampCommonFunctions import readTags, readTextFile
 from .myLogger import LOG
 
 
@@ -100,7 +100,7 @@ def textToList(text):  # the time stamps as text and in 1/90000 seconds, the lin
 
 
 def getLyricsFileNames(songFilepathExt):
-	title, album, genre, artist, albumartist, date, length, tracknr, strBitrate = readID3Infos(songFilepathExt)
+	title, album, genre, artist, albumartist, date, length, tracknr, strBitrate = readTags(songFilepathExt)  # so that saved lyrics keep their names
 	settings = config.plugins.yampmusicplayer
 	directory = settings.lyricsPath.value if settings.useSingleLyricsPath.value else dirname(songFilepathExt)
 	titleFromFileName = splitext(basename(songFilepathExt))[0]

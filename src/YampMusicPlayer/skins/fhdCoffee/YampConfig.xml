@@ -38,4 +38,5 @@
 	<eLabel text="Cancel" position="40,75" zPosition="1" size="300, 70" font="Regular;20" halign="left" valign="center" backgroundColor="#0099887A" foregroundColor="#00F4F4F4" transparent="1" />
 	<eLabel text="Save" position="364,75" zPosition="1" size="300, 70" font="Regular;20" halign="left" valign="center" backgroundColor="#0099887A" foregroundColor="#00F4F4F4" transparent="1" />
 	<widget name="key_yellow" position="688,75" zPosition="1" size="300, 70" font="Regular;20" halign="left" valign="center" backgroundColor="#0099887A" foregroundColor="#00F4F4F4" transparent="1" />
+	<widget name="key_blue" position="1012,75" zPosition="1" size="300,70" font="Regular;20" halign="left" valign="center" backgroundColor="#0099887A" foregroundColor="#00F4F4F4" transparent="1" />
 </screen>

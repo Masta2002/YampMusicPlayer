@@ -20,6 +20,7 @@
 
 from datetime import timedelta
 from os.path import getsize, splitext, basename
+from re import match, split, sub
 from requests import get, exceptions
 from time import sleep
 from unicodedata import combining, normalize
@@ -78,7 +79,39 @@ def readWmaInfos(path):
 	return title, album, genre, artist, albumartist, date, length, tracknr, bitrate
 
 
+def getFileNameInfos(path):
+	# "01 - Artist - Title.mp3", "Artist - Album - 01 - Title.mp3" ...
+	name, extension = splitext(basename(path))
+	if " " not in name:
+		name = name.replace("_", " ")
+	artist = title = ""
+	if extension and not match(r"\d{8} \d{4} - ", name):  # recordings start with date and time
+		parts = [x.strip() for x in split(r"\s+[-\u2013]\s+", name)]
+		numbers = [i for i, x in enumerate(parts[:-1]) if x.isdigit() and len(x) < 4]
+		if numbers and numbers[0] == 0:
+			parts = parts[1:]
+		elif numbers:
+			parts = parts[:1] + parts[numbers[-1] + 1:]
+		if len(parts) > 1:
+			artist = sub(r"^(0\d{1,2}[.)]?|\d{1,3}[.)])\s+", "", parts[0])
+			title = " - ".join(parts[1:])
+	return (artist, title) if title and any(x.isalpha() for x in artist) else ("", "")
+
+
 def readID3Infos(path):
+	title, album, genre, artist, albumartist, *others = readTags(path)
+	if artist in ("", "n/a"):
+		fileArtist, fileTitle = getFileNameInfos(path)
+		hasTitle = title != splitext(basename(path))[0]
+		if fileArtist and (not hasTitle or isSameName(title, fileTitle)):
+			artist = fileArtist
+			title = title if hasTitle else fileTitle
+			if albumartist in ("", "n/a"):
+				albumartist = artist
+	return title, album, genre, artist, albumartist, *others
+
+
+def readTags(path):
 	audio = None
 	title = ""
 	genre = artist = album = date = albumartist = length = strBitrate = "n/a"

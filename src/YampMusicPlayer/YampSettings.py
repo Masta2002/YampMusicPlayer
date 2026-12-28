@@ -134,7 +134,9 @@ coverSearchChoices = [
 		("coverDirTitle", _("search for <title>.<ext> in title-directory")),
 		("coverAlbum", _("search for albumcover, folder, cover or front.<ext> in title-directory")),
 		("coverDirAny", _("search for any picture in title-directory")),
-		("coverGoogle", _("search online at deezer.com")),
+		("coverGoogle", _("search online at deezer.com, then apple.com")),
+		("coverDeezer", _("search online at deezer.com")),
+		("coverApple", _("search online at apple.com")),
 		]
 config.plugins.yampmusicplayer.prioCover1 = ConfigSelection(default="coverID3", choices=coverSearchChoices)
 config.plugins.yampmusicplayer.prioCover2 = ConfigSelection(default="coverDirTitle", choices=coverSearchChoices)

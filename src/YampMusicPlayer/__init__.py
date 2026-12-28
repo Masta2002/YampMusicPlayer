@@ -7,7 +7,7 @@ from Tools.Directories import resolveFilename, SCOPE_PLUGINS
 PluginLanguageDomain = "YampMusicPlayer"
 PLUGINPATH = resolveFilename(SCOPE_PLUGINS, f"Extensions/{PluginLanguageDomain}/")
 
-__version__ = "3.4"
+__version__ = "3.3.5"
 
 
 def localeInit():

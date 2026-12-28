@@ -21,11 +21,11 @@
 			"picPosSize": [0, 0, 0, 0]
 		},
 		"page3": {
-			"topText": "News in V3.4",
+			"topText": "News in V3.3.5",
 			"ttPosSize": [40, 80, 1200, 50],
 			"headLine": "One skin for HD, FHD and WQHD, new sources for covers and lyrics",
 			"hlPosSize": [40, 140, 1200, 40],
-			"text": "- There is only one skin for HD, FHD and WQHD now, as standard and as coffee skin. The TV picture can be switched on in the settings ('no TV at all' is the default).\n- Lyrics come from lrclib.net, many of them with times for karaoke. Covers come from deezer.com. The old sources do not work any more.\n- Besides albumcover, the file names folder, cover and front are used as cover of an album (jpg, png ...).\n- New type of screensaver: 'Artwork together with the Dia-Show'. The pictures of the artist and your own pictures take turns.\n- Folders and files with % in the name can be opened. M3U playlists contain the real file names now, also with % and colon.\n- Titles, artists and albums with quotation marks are stored correctly in the database. Genres and years can be deleted.\n- Lyrics, covers and artist pictures are loaded in the background. Yamp is only loaded when it is opened.",
+			"text": "- There is only one skin for HD, FHD and WQHD now, as standard and as coffee skin. The TV picture can be switched on in the settings ('no TV at all' is the default).\n- Lyrics come from lrclib.net, many of them with times for karaoke. Covers come from deezer.com and apple.com. The old sources do not work any more.\n- Besides albumcover, the file names folder, cover and front are used as cover of an album (jpg, png ...).\n- New type of screensaver: 'Artwork together with the Dia-Show'. The pictures of the artist and your own pictures take turns.\n- Folders and files with % in the name can be opened. M3U playlists contain the real file names now, also with % and colon.\n- Titles, artists and albums with quotation marks are stored correctly in the database. Genres and years can be deleted.\n- Lyrics, covers and artist pictures are loaded in the background. Yamp is only loaded when it is opened.",
 			"textPosSize": [40, 180, 1200, 540],
 			"pic": "",
 			"picPosSize": [0, 0, 0, 0]
@@ -145,7 +145,7 @@
 			"ttPosSize": [40, 80, 1200, 50],
 			"headLine": "create / adjust Custom Skins (...custom...)",
 			"hlPosSize": [40, 130, 1200, 60],
-			"text": "Under 'skins' in the Yamp directory there are two folders for own skins: custom (grid 1280x720) and fhdCustom (grid 1920x1080). Copy the XML files that you want to change from skins/fhd to one of them. Yamp.xml has to be one of them, otherwise the skin is not offered in the settings. Everything that is missing comes from the standard skin.\n\nEnigma2 converts the sizes for HD, FHD and WQHD. This needs the attribute resolution in the line <screen ...>, for example resolution=\"1920,1080\". If it is missing, Yamp adds it.\n\nOwn skins should be copied back after an update. A backup before the update is still a good idea.\n\nAfter an update please compare your skin with the standard skin. Yamp shows a reminder until there is a file V<version>.ver in the folder, for example V3.4.ver. Details are in Liesmich-Readme.txt in the same folder.\n\nIf Yamp does not start after a change: rename or delete Yamp.xml in the folder of your skin and restart the GUI.",
+			"text": "Under 'skins' in the Yamp directory there are two folders for own skins: custom (grid 1280x720) and fhdCustom (grid 1920x1080). Copy the XML files that you want to change from skins/fhd to one of them. Yamp.xml has to be one of them, otherwise the skin is not offered in the settings. Everything that is missing comes from the standard skin.\n\nEnigma2 converts the sizes for HD, FHD and WQHD. This needs the attribute resolution in the line <screen ...>, for example resolution=\"1920,1080\". If it is missing, Yamp adds it.\n\nOwn skins should be copied back after an update. A backup before the update is still a good idea.\n\nAfter an update please compare your skin with the standard skin. Yamp shows a reminder until there is a file V<version>.ver in the folder, for example V3.3.5.ver. Details are in Liesmich-Readme.txt in the same folder.\n\nIf Yamp does not start after a change: rename or delete Yamp.xml in the folder of your skin and restart the GUI.",
 			"textPosSize": [40, 200, 1200, 520],
 			"pic": "",
 			"picPosSize": [0, 0, 0, 0]
@@ -235,11 +235,11 @@
 			"picPosSize": [0, 0, 0, 0]
 		},
 		"page3": {
-			"topText": "Neues in V3.4",
+			"topText": "Neues in V3.3.5",
 			"ttPosSize": [40, 80, 1200, 50],
 			"headLine": "Ein Skin für HD, FHD und WQHD, neue Quellen für Cover und Liedtexte",
 			"hlPosSize": [40, 130, 1200, 40],
-			"text": "- Es gibt nur noch einen Skin für HD, FHD und WQHD, als Standard- und als Coffee-Skin. Das TV-Bild lässt sich in den Einstellungen einschalten (Standard ist kein TV).\n- Liedtexte kommen von lrclib.net, viele davon mit Zeiten für Karaoke. Cover kommen von deezer.com. Die alten Quellen funktionieren nicht mehr.\n- Neben albumcover gelten auch die Dateinamen folder, cover und front als Albumcover (jpg, png ...).\n- Neuer Bildschirmschoner: Künstlerbilder zusammen mit der Dia-Show. Die Bilder des Künstlers und eigene Bilder wechseln sich ab.\n- Ordner und Dateien mit % im Namen lassen sich öffnen. M3U-Listen enthalten jetzt die echten Dateinamen, auch mit % und Doppelpunkt.\n- Titel, Interpreten und Alben mit Anführungszeichen landen richtig in der Datenbank. Genres und Jahre lassen sich löschen.\n- Liedtexte, Cover und Künstlerbilder werden im Hintergrund geladen. Yamp selbst wird erst beim Öffnen geladen.",
+			"text": "- Es gibt nur noch einen Skin für HD, FHD und WQHD, als Standard- und als Coffee-Skin. Das TV-Bild lässt sich in den Einstellungen einschalten (Standard ist kein TV).\n- Liedtexte kommen von lrclib.net, viele davon mit Zeiten für Karaoke. Cover kommen von deezer.com und apple.com. Die alten Quellen funktionieren nicht mehr.\n- Neben albumcover gelten auch die Dateinamen folder, cover und front als Albumcover (jpg, png ...).\n- Neuer Bildschirmschoner: Künstlerbilder zusammen mit der Dia-Show. Die Bilder des Künstlers und eigene Bilder wechseln sich ab.\n- Ordner und Dateien mit % im Namen lassen sich öffnen. M3U-Listen enthalten jetzt die echten Dateinamen, auch mit % und Doppelpunkt.\n- Titel, Interpreten und Alben mit Anführungszeichen landen richtig in der Datenbank. Genres und Jahre lassen sich löschen.\n- Liedtexte, Cover und Künstlerbilder werden im Hintergrund geladen. Yamp selbst wird erst beim Öffnen geladen.",
 			"textPosSize": [40, 180, 1200, 540],
 			"pic": "",
 			"picPosSize": [0, 0, 0, 0]
@@ -359,7 +359,7 @@
 			"ttPosSize": [40, 80, 1200, 50],
 			"headLine": "Eigene Skins (...custom...) erstellen/anpassen",
 			"hlPosSize": [40, 130, 1200, 60],
-			"text": "Im Yamp-Verzeichnis unter 'skins' gibt es zwei Ordner für eigene Skins: custom (Raster 1280x720) und fhdCustom (Raster 1920x1080). Die XML-Dateien, die geändert werden sollen, aus skins/fhd in einen der beiden kopieren. Yamp.xml muss dabei sein, sonst wird der Skin in den Einstellungen nicht angeboten. Alles, was fehlt, kommt aus dem Standard-Skin.\n\nEnigma2 rechnet die Maße für HD, FHD und WQHD um. Dafür steht in der Zeile <screen ...> das Attribut resolution, zum Beispiel resolution=\"1920,1080\". Fehlt es, ergänzt Yamp es selbst.\n\nEigene Skins sollten nach einem Update zurückkopiert werden. Eine Sicherung vor dem Update ist trotzdem eine gute Idee.\n\nNach einem Update den eigenen Skin bitte mit dem Standard-Skin vergleichen. Yamp erinnert daran, bis im Ordner eine Datei V<Version>.ver liegt, zum Beispiel V3.4.ver. Mehr dazu steht in Liesmich-Readme.txt im selben Ordner.\n\nStartet Yamp nach einer Änderung nicht mehr: Yamp.xml im Ordner des eigenen Skins umbenennen oder löschen und die GUI neu starten.",
+			"text": "Im Yamp-Verzeichnis unter 'skins' gibt es zwei Ordner für eigene Skins: custom (Raster 1280x720) und fhdCustom (Raster 1920x1080). Die XML-Dateien, die geändert werden sollen, aus skins/fhd in einen der beiden kopieren. Yamp.xml muss dabei sein, sonst wird der Skin in den Einstellungen nicht angeboten. Alles, was fehlt, kommt aus dem Standard-Skin.\n\nEnigma2 rechnet die Maße für HD, FHD und WQHD um. Dafür steht in der Zeile <screen ...> das Attribut resolution, zum Beispiel resolution=\"1920,1080\". Fehlt es, ergänzt Yamp es selbst.\n\nEigene Skins sollten nach einem Update zurückkopiert werden. Eine Sicherung vor dem Update ist trotzdem eine gute Idee.\n\nNach einem Update den eigenen Skin bitte mit dem Standard-Skin vergleichen. Yamp erinnert daran, bis im Ordner eine Datei V<Version>.ver liegt, zum Beispiel V3.3.5.ver. Mehr dazu steht in Liesmich-Readme.txt im selben Ordner.\n\nStartet Yamp nach einer Änderung nicht mehr: Yamp.xml im Ordner des eigenen Skins umbenennen oder löschen und die GUI neu starten.",
 			"textPosSize": [40, 200, 1200, 520],
 			"pic": "",
 			"picPosSize": [0, 0, 0, 0]
@@ -448,11 +448,11 @@
 			"picPosSize": [0, 0, 0, 0]
 		},
 		"page3": {
-			"topText": "Novità della versione V3.4",
+			"topText": "Novità della versione V3.3.5",
 			"ttPosSize": [40, 80, 1200, 50],
 			"headLine": "Una sola skin per HD, FHD e WQHD, nuove fonti per copertine e testi",
 			"hlPosSize": [40, 140, 1200, 40],
-			"text": "- Ora c'è una sola skin per HD, FHD e WQHD, nelle versioni standard e coffee. L'immagine TV si attiva nelle impostazioni (predefinito: nessuna TV).\n- I testi provengono da lrclib.net, molti con i tempi per il karaoke. Le copertine provengono da deezer.com. Le vecchie fonti non funzionano più.\n- Oltre ad albumcover, anche i nomi folder, cover e front valgono come copertina dell'album (jpg, png ...).\n- Nuovo salvaschermo: immagini dell'artista insieme alla presentazione. Le immagini dell'artista e quelle proprie si alternano.\n- Si possono aprire cartelle e file con % nel nome. Le playlist M3U contengono ora i nomi reali dei file, anche con % e due punti.\n- Titoli, artisti e album con virgolette vengono salvati correttamente nel database. Generi e anni si possono eliminare.\n- Testi, copertine e immagini degli artisti vengono caricati in background. Yamp viene caricato solo quando si apre.",
+			"text": "- Ora c'è una sola skin per HD, FHD e WQHD, nelle versioni standard e coffee. L'immagine TV si attiva nelle impostazioni (predefinito: nessuna TV).\n- I testi provengono da lrclib.net, molti con i tempi per il karaoke. Le copertine provengono da deezer.com e apple.com. Le vecchie fonti non funzionano più.\n- Oltre ad albumcover, anche i nomi folder, cover e front valgono come copertina dell'album (jpg, png ...).\n- Nuovo salvaschermo: immagini dell'artista insieme alla presentazione. Le immagini dell'artista e quelle proprie si alternano.\n- Si possono aprire cartelle e file con % nel nome. Le playlist M3U contengono ora i nomi reali dei file, anche con % e due punti.\n- Titoli, artisti e album con virgolette vengono salvati correttamente nel database. Generi e anni si possono eliminare.\n- Testi, copertine e immagini degli artisti vengono caricati in background. Yamp viene caricato solo quando si apre.",
 			"textPosSize": [40, 180, 1200, 540],
 			"pic": "",
 			"picPosSize": [0, 0, 0, 0]
@@ -572,7 +572,7 @@
 			"ttPosSize": [40, 80, 1200, 50],
 			"headLine": "Creare/personalizzare le proprie skin (...personalizzate...)",
 			"hlPosSize": [40, 130, 1200, 60],
-			"text": "Nella directory di Yamp, sotto 'skins', ci sono due cartelle per le proprie skin: custom (griglia 1280x720) e fhdCustom (griglia 1920x1080). Copiare in una di esse i file XML da modificare, presi da skins/fhd. Yamp.xml deve essere presente, altrimenti la skin non viene proposta nelle impostazioni. Tutto ciò che manca viene preso dalla skin standard.\n\nEnigma2 converte le misure per HD, FHD e WQHD. Per questo nella riga <screen ...> serve l'attributo resolution, ad esempio resolution=\"1920,1080\". Se manca, Yamp lo aggiunge.\n\nDopo un aggiornamento le proprie skin dovrebbero essere ricopiate. Un backup prima dell'aggiornamento resta comunque una buona idea.\n\nDopo un aggiornamento confrontare la propria skin con quella standard. Yamp lo ricorda finché nella cartella non c'è un file V<versione>.ver, ad esempio V3.4.ver. I dettagli sono in Liesmich-Readme.txt nella stessa cartella.\n\nSe Yamp non si avvia dopo una modifica: rinominare o eliminare Yamp.xml nella cartella della propria skin e riavviare la GUI.",
+			"text": "Nella directory di Yamp, sotto 'skins', ci sono due cartelle per le proprie skin: custom (griglia 1280x720) e fhdCustom (griglia 1920x1080). Copiare in una di esse i file XML da modificare, presi da skins/fhd. Yamp.xml deve essere presente, altrimenti la skin non viene proposta nelle impostazioni. Tutto ciò che manca viene preso dalla skin standard.\n\nEnigma2 converte le misure per HD, FHD e WQHD. Per questo nella riga <screen ...> serve l'attributo resolution, ad esempio resolution=\"1920,1080\". Se manca, Yamp lo aggiunge.\n\nDopo un aggiornamento le proprie skin dovrebbero essere ricopiate. Un backup prima dell'aggiornamento resta comunque una buona idea.\n\nDopo un aggiornamento confrontare la propria skin con quella standard. Yamp lo ricorda finché nella cartella non c'è un file V<versione>.ver, ad esempio V3.3.5.ver. I dettagli sono in Liesmich-Readme.txt nella stessa cartella.\n\nSe Yamp non si avvia dopo una modifica: rinominare o eliminare Yamp.xml nella cartella della propria skin e riavviare la GUI.",
 			"textPosSize": [40, 200, 1200, 520],
 			"pic": "",
 			"picPosSize": [0, 0, 0, 0]

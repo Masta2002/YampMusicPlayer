@@ -100,15 +100,7 @@
 	<widget source="session.CurrentService" render="Pig" position="1426,833" size="427,240" backgroundColor="transparent" zPosition="4" transparent="0" />
 
 
-	<widget render="Label" source="session.CurrentService" position="1858,834" size="60,30" font="Regular; 18" backgroundColor="#00191818" foregroundColor="#00E6E6E6" halign="center" valign="center" zPosition="2" transparent="1">
-		<convert type="ServiceInfo">VideoWidth</convert>
-	</widget>
-
-	<eLabel text="x" position="1858,864" size="60,20" font="Regular; 18" backgroundColor="#00191818" foregroundColor="#00E6E6E6" halign="center" valign="center" zPosition="2" transparent="1" />
-
-	<widget render="Label" source="session.CurrentService" position="1858,884" size="60,30" font="Regular; 18" backgroundColor="#00191818" foregroundColor="#00E6E6E6" halign="center" valign="center" zPosition="2" transparent="1">
-		<convert type="ServiceInfo">VideoHeight</convert>
-	</widget>
+	<widget name="videoSize" position="1858,834" size="60,80" font="Regular;18" backgroundColor="#00191818" foregroundColor="#00E6E6E6" halign="center" valign="top" zPosition="2" transparent="1" />
 
 	<widget source="session.CurrentService" render="Progress" position="449,845" size="722,12" backgroundColor="#00101214" borderColor="#00555556" borderWidth="1" zPosition="7" transparent="1">
 		<convert type="ServicePosition">Position</convert>

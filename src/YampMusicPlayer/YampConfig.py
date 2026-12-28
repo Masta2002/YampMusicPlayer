@@ -41,6 +41,7 @@ LCDPRESETS = {  # font size, font size of the running text, cover size
 
 
 class YampConfigScreenV33(YampLcdText, Screen, ConfigListScreen):
+	openSections = set()  # kept until the next restart of Enigma2
 
 	def __init__(self, session, parent, videoPreviewOnPar):
 		Screen.__init__(self, session)
@@ -56,6 +57,7 @@ class YampConfigScreenV33(YampLcdText, Screen, ConfigListScreen):
 		self["title"] = Label(_("YAMP Music Player Configuration"))
 		self["help"] = Label()
 		self["key_yellow"] = Label("")
+		self["key_blue"] = Label(_("Info"))
 		self["textBouquet"] = Label("")
 		self["setupActions"] = ActionMap(["YampActions", "YampOtherActions"],
 		{
@@ -64,7 +66,8 @@ class YampConfigScreenV33(YampLcdText, Screen, ConfigListScreen):
 			"red": self.keyExit,
 			"exit": self.keyExit,
 			"green": self.keyGreen,
-			"blue": self.keyBlue,
+			"blue": self.keyInfo,
+			"info": self.keyInfo,
 			"yellow": self.keyYellow,
 			"ok": self.keyOK,
 		}, -1)
@@ -112,12 +115,20 @@ class YampConfigScreenV33(YampLcdText, Screen, ConfigListScreen):
 		self.parent.stopEntry()
 
 	def keyLeft(self):
-		self.callingKeyLeft = True
-		ConfigListScreen.keyLeft(self)
+		section = self.getSection()
+		if section is None:
+			self.callingKeyLeft = True
+			ConfigListScreen.keyLeft(self)
+		elif section in self.openSections:
+			self.toggleSection(section)
 
 	def keyRight(self):
-		self.callingKeyLeft = False
-		ConfigListScreen.keyRight(self)
+		section = self.getSection()
+		if section is None:
+			self.callingKeyLeft = False
+			ConfigListScreen.keyRight(self)
+		elif section not in self.openSections:
+			self.toggleSection(section)
 
 	def msgWriteLcdFilesFailed(self, which):
 		filename = getSkinFile(which)
@@ -134,13 +145,10 @@ class YampConfigScreenV33(YampLcdText, Screen, ConfigListScreen):
 
 	def buildConfig(self):
 		self.list = []
-		self.groupIdx = []
-		WIDTH = 130 if self.hdSkin else 151
+		self.headings = {}  # text of the line: name of the section
 
 		# General Adjustments
-		self.confSepGen = getConfigListEntry(_('  General Adjustments  ').center(WIDTH, "-"), config.plugins.yampmusicplayer.separator)
-		self.list.append(self.confSepGen)
-		self.groupIdx.append([x[0] for x in self.list].index(self.confSepGen[0]))
+		self.confSepGen = self.addHeading(_('  General Adjustments  '))
 		self.confSkin = getConfigListEntry(_("YAMP skin (restart required)"), config.plugins.yampmusicplayer.yampSkin)
 		self.list.append(self.confSkin)
 		self.confDbPath = getConfigListEntry(_("YAMP database directory"), config.plugins.yampmusicplayer.databasePath)
@@ -161,9 +169,7 @@ class YampConfigScreenV33(YampLcdText, Screen, ConfigListScreen):
 		self.list.append(self.confArtworkPath)
 
 		# Databaselist / Playlist
-		self.confSepDbPl = getConfigListEntry(_('  Filelist / Databaselist / Playlist  ').center(WIDTH, "-"), config.plugins.yampmusicplayer.separator)
-		self.list.append(self.confSepDbPl)
-		self.groupIdx.append([x[0] for x in self.list].index(self.confSepDbPl[0]))
+		self.confSepDbPl = self.addHeading(_('  Filelist / Databaselist / Playlist  '))
 		self.confDbPlFilelist = getConfigListEntry(_("Layout of Title of Filelist"), config.plugins.yampmusicplayer.fileListTitleLayout)
 		self.list.append(self.confDbPlFilelist)
 		self.confDbExcludeDir = getConfigListEntry(_("Exclude directories in DB-Search starting with"), config.plugins.yampmusicplayer.dbExcludeDir)
@@ -192,9 +198,7 @@ class YampConfigScreenV33(YampLcdText, Screen, ConfigListScreen):
 		self.list.append(self.confDbPlGap)
 
 		# Cover Search
-		self.confSepCoverSearch = getConfigListEntry(_('  Cover Search / Auto Save  ').center(WIDTH, "-"), config.plugins.yampmusicplayer.separator)
-		self.list.append(self.confSepCoverSearch)
-		self.groupIdx.append([x[0] for x in self.list].index(self.confSepCoverSearch[0]))
+		self.confSepCoverSearch = self.addHeading(_('  Cover Search / Auto Save  '))
 		self.confCoverSearchP1 = getConfigListEntry(_("Cover search priority 1 (highest)"), config.plugins.yampmusicplayer.prioCover1)
 		self.list.append(self.confCoverSearchP1)
 		self.confCoverSearchP2 = getConfigListEntry(_("Cover search priority 2"), config.plugins.yampmusicplayer.prioCover2)
@@ -211,9 +215,7 @@ class YampConfigScreenV33(YampLcdText, Screen, ConfigListScreen):
 		self.list.append(self.confCoverSave)
 
 		# Lyrics Search
-		self.confSepLyrSearch = getConfigListEntry(_('  Lyrics Search / Auto Save  ').center(WIDTH, "-"), config.plugins.yampmusicplayer.separator)
-		self.list.append(self.confSepLyrSearch)
-		self.groupIdx.append([x[0] for x in self.list].index(self.confSepLyrSearch[0]))
+		self.confSepLyrSearch = self.addHeading(_('  Lyrics Search / Auto Save  '))
 		self.confLyrSearchP1 = getConfigListEntry(_("Lyrics Search priority 1 (highest)"), config.plugins.yampmusicplayer.prioLyrics1)
 		self.list.append(self.confLyrSearchP1)
 		self.confLyrSearchP2 = getConfigListEntry(_("Lyrics Search priority 2"), config.plugins.yampmusicplayer.prioLyrics2)
@@ -226,9 +228,7 @@ class YampConfigScreenV33(YampLcdText, Screen, ConfigListScreen):
 		self.list.append(self.confLyrAutoSave)
 
 		# Fanart Search
-		self.confSepFanartSearch = getConfigListEntry(_('  Artist-Art / MbId Search  ').center(WIDTH, "-"), config.plugins.yampmusicplayer.separator)
-		self.list.append(self.confSepFanartSearch)
-		self.groupIdx.append([x[0] for x in self.list].index(self.confSepFanartSearch[0]))
+		self.confSepFanartSearch = self.addHeading(_('  Artist-Art / MbId Search  '))
 		self.confFanartSearchOnl = getConfigListEntry(_("Artist-Art-Pictures online search at fanart.tv"), config.plugins.yampmusicplayer.searchFanart)
 		self.list.append(self.confFanartSearchOnl)
 		self.confFanartSearchKey = getConfigListEntry(_("fanart.tv personal api key"), config.plugins.yampmusicplayer.fanarttvPersonal)
@@ -239,9 +239,7 @@ class YampConfigScreenV33(YampLcdText, Screen, ConfigListScreen):
 		self.list.append(self.confFanartMbidScore)
 
 		# Screensaver
-		self.confSepSS = getConfigListEntry(_('  Screensaver / Dia-Show / Artist-Art  ').center(WIDTH, "-"), config.plugins.yampmusicplayer.separator)
-		self.list.append(self.confSepSS)
-		self.groupIdx.append([x[0] for x in self.list].index(self.confSepSS[0]))
+		self.confSepSS = self.addHeading(_('  Screensaver / Dia-Show / Artist-Art  '))
 		self.confSSMode = getConfigListEntry(_("Type of screensaver"), config.plugins.yampmusicplayer.screenSaverMode)
 		self.list.append(self.confSSMode)
 		self.confSSBG = getConfigListEntry(_("Screensaver pictures in background (Info-Bar visible)"), config.plugins.yampmusicplayer.screenSaverBg)
@@ -268,9 +266,7 @@ class YampConfigScreenV33(YampLcdText, Screen, ConfigListScreen):
 		self.list.append(self.confSSclock)
 
 		# Operation / Display
-		self.confSepOper = getConfigListEntry(_('  Operation / Display  ').center(WIDTH, "-"), config.plugins.yampmusicplayer.separator)
-		self.list.append(self.confSepOper)
-		self.groupIdx.append([x[0] for x in self.list].index(self.confSepOper[0]))
+		self.confSepOper = self.addHeading(_('  Operation / Display  '))
 		self.confOperMoveLong = getConfigListEntry(_("Playlist entry move multiple lines"), config.plugins.yampmusicplayer.playlistMoveMulti)
 		self.list.append(self.confOperMoveLong)
 		self.confOperMaxCovScroll = getConfigListEntry(_('Max. display time "Cover Scroll" seconds, 0=off)'), config.plugins.yampmusicplayer.coverScrollTime)
@@ -303,9 +299,7 @@ class YampConfigScreenV33(YampLcdText, Screen, ConfigListScreen):
 		self.list.append(self.confOperTV)
 
 		# Lyrics
-		self.confSepLyrics = getConfigListEntry(_('  Lyrics - Scroll / Time Edit - Karaoke  ').center(WIDTH, "-"), config.plugins.yampmusicplayer.separator)
-		self.list.append(self.confSepLyrics)
-		self.groupIdx.append([x[0] for x in self.list].index(self.confSepLyrics[0]))
+		self.confSepLyrics = self.addHeading(_('  Lyrics - Scroll / Time Edit - Karaoke  '))
 		self.confLyrMinScroll = getConfigListEntry(_("Min. number of lines for scrolling text"), config.plugins.yampmusicplayer.lyricsMinLinesScroll)
 		self.list.append(self.confLyrMinScroll)
 		self.confLyrScrollLine = getConfigListEntry(_("Line number for scrolling (this line stays selected)"), config.plugins.yampmusicplayer.lyricsScrollLine)
@@ -320,9 +314,7 @@ class YampConfigScreenV33(YampLcdText, Screen, ConfigListScreen):
 		self.list.append(self.confLyrKarBlack)
 
 		# Video
-		self.confSepVideo = getConfigListEntry(_('  Videoclip settings  ').center(WIDTH, "-"), config.plugins.yampmusicplayer.separator)
-		self.list.append(self.confSepVideo)
-		self.groupIdx.append([x[0] for x in self.list].index(self.confSepVideo[0]))
+		self.confSepVideo = self.addHeading(_('  Videoclip settings  '))
 		self.confVidFull = getConfigListEntry(_("Automatic Full Screen Start Mode for Videos"), config.plugins.yampmusicplayer.videoAutoFull)
 		self.list.append(self.confVidFull)
 		self.confVidTitle = getConfigListEntry(_("Display time of Title for Videos (seconds, 0=off)"), config.plugins.yampmusicplayer.showTimeVideoTitle)
@@ -337,9 +329,7 @@ class YampConfigScreenV33(YampLcdText, Screen, ConfigListScreen):
 		self.list.append(self.confVidBlankDel)
 
 		# Box Display
-		self.confSepDisp = getConfigListEntry(_('  Box Display  ').center(WIDTH, "-"), config.plugins.yampmusicplayer.separator)
-		self.list.append(self.confSepDisp)
-		self.groupIdx.append([x[0] for x in self.list].index(self.confSepDisp[0]))
+		self.confSepDisp = self.addHeading(_('  Box Display  '))
 		lcdSizeCustom = config.plugins.yampmusicplayer.lcdSize.value == 'custom'
 		lcdMode = config.plugins.yampmusicplayer.yampLcdMode.value
 		threeLines = lcdMode == 'threelines' or lcdMode == 'cover3'
@@ -381,9 +371,7 @@ class YampConfigScreenV33(YampLcdText, Screen, ConfigListScreen):
 			self.list.append(self.confCoverSize)
 			self.list.append(self.confCoverColor)
 		# Miscellaneous
-		self.confSepMisc = getConfigListEntry(_('  Miscellaneous / Debug  ').center(WIDTH, "-"), config.plugins.yampmusicplayer.separator)
-		self.list.append(self.confSepMisc)
-		self.groupIdx.append([x[0] for x in self.list].index(self.confSepMisc[0]))
+		self.confSepMisc = self.addHeading(_('  Miscellaneous / Debug  '))
 		self.confYampExt = getConfigListEntry(_("YAMP in extended plugin list"), config.plugins.yampmusicplayer.yampInExtendedPluginlist)
 		self.list.append(self.confYampExt)
 		self.confYampMain = getConfigListEntry(_("YAMP in main menu"), config.plugins.yampmusicplayer.yampInMainMenu)
@@ -394,6 +382,38 @@ class YampConfigScreenV33(YampLcdText, Screen, ConfigListScreen):
 		self.list.append(self.confDebugPath)
 		self.confDebugMem = getConfigListEntry(_("Debug memory usage"), config.plugins.yampmusicplayer.yampDebugMemory)
 		self.list.append(self.confDebugMem)
+		self.entries = self.list  # all of them, also those of the closed sections
+		self.showOpenSections()
+
+	def addHeading(self, name):
+		name = name.strip()
+		text = f"[-]  {name}  ".ljust(130 if self.hdSkin else 151, "-") if name in self.openSections else f"[+]  {name}"
+		heading = getConfigListEntry(text, config.plugins.yampmusicplayer.separator)
+		self.headings[text] = name
+		self.list.append(heading)
+		return heading
+
+	def getSection(self):
+		selection = self["config"].getCurrent()
+		return self.headings.get(selection[0]) if selection else None
+
+	def showOpenSections(self):
+		self.list = []
+		self.groupIdx = []
+		isOpen = True
+		for entry in self.entries:
+			if entry[0] in self.headings:
+				isOpen = self.headings[entry[0]] in self.openSections
+				self.groupIdx.append(len(self.list))
+				self.list.append(entry)
+			elif isOpen:
+				self.list.append(entry)
+
+	def toggleSection(self, section):
+		self.openSections.symmetric_difference_update((section,))
+		self.buildConfig()
+		self["config"].setList(self.list)  # the heading keeps its line, only the lines below change
+		self.selectionChanged()
 
 	# Display Help Texts
 	def selectionChanged(self):
@@ -461,7 +481,7 @@ class YampConfigScreenV33(YampLcdText, Screen, ConfigListScreen):
 			elif currSelection == self.confCoverSearchP4:
 				self["help"].setText(txtCoverSearch + _("default: off"))
 			elif currSelection == self.confCoverSearchP5:
-				self["help"].setText(txtCoverSearch + _("recommended = default:\nsearch online at deezer.com"))
+				self["help"].setText(txtCoverSearch + _("recommended = default:\nsearch online at deezer.com, then apple.com"))
 			elif currSelection == self.confCoverSearchVideo:
 				self["help"].setText(_("left-right:\n\n this is adjustable, as Cover Search for Videos sometimes has strange results.\n\ndefault: Off"))
 			elif currSelection == self.confCoverSave:
@@ -618,6 +638,8 @@ class YampConfigScreenV33(YampLcdText, Screen, ConfigListScreen):
 				self["help"].setText(_("left-right:\n\nSwitch debug mode for used memory on or off.\n\nShould never be necessary.\n\ndefault: Off"))
 			else:
 				self["help"].setText("")
+			if self.getSection() is not None:
+				self["help"].setText(_("OK: opens or closes this section") + "\n\n" + self["help"].getText())
 			self["key_yellow"].setText(txtYellow)
 		except Exception as e:
 			LOG('YampConfigScreen: selectionChanged: EXCEPT: %s' % (str(e)), 'err')
@@ -734,7 +756,10 @@ class YampConfigScreenV33(YampLcdText, Screen, ConfigListScreen):
 
 	def keyOK(self):
 		selection = self["config"].getCurrent()
-		if selection == self.confDbPath:
+		section = self.getSection()
+		if section is not None:
+			self.toggleSection(section)
+		elif selection == self.confDbPath:
 			self.session.openWithCallback(self.pathSelectedDatabase, YampSelectPathScreenV33, config.plugins.yampmusicplayer.databasePath.value, _('database'))
 		elif selection == self.confMusicPath:
 			self.session.openWithCallback(self.pathSelectedFilebrowser, YampSelectPathScreenV33, config.plugins.yampmusicplayer.musicFilePath.value, _('music files base dir'))
@@ -794,7 +819,7 @@ class YampConfigScreenV33(YampLcdText, Screen, ConfigListScreen):
 			covSize = config.plugins.yampmusicplayer.lcdCoverSize.value
 			lcdCoverSizeChanged = self.previousLcdCoverSize != covSize  # and not newLcdOffOrCustom
 			covAlignChanged = config.plugins.yampmusicplayer.lcdCoverHoriz.value != self.previousLcdCoverHoriz or config.plugins.yampmusicplayer.lcdCoverVert.value != self.previousLcdCoverVert
-		for x in self["config"].list:
+		for x in self.entries:
 			x[1].save()
 		for x in (config.plugins.yampmusicplayer.lcdTextPosX, config.plugins.yampmusicplayer.lcdCoverPosX, config.plugins.yampmusicplayer.lcdCoverPosY):  # calculated
 			x.save()
@@ -826,8 +851,9 @@ class YampConfigScreenV33(YampLcdText, Screen, ConfigListScreen):
 		dbPathChanged = self.previousDbPath != config.plugins.yampmusicplayer.databasePath.value
 		self.close(False, skinChanged, dbPathChanged, lcdChanged, lcdXmlChanged, lcdRunningChanged)
 
-	def keyBlue(self):
-		pass
+	def keyInfo(self):
+		from .YampAbout import YampAbout  # only loaded when it is opened
+		self.session.open(YampAbout)
 
 	def keyYellow(self):
 		selection = self["config"].getCurrent()
@@ -844,7 +870,7 @@ class YampConfigScreenV33(YampLcdText, Screen, ConfigListScreen):
 
 	def keyExit(self):
 		try:
-			for x in self["config"].list:
+			for x in self.entries:
 				x[1].cancel()
 		except Exception as e:
 			LOG('YampConfigScreen: keyExit: EXCEPT: ' + str(e), 'err')

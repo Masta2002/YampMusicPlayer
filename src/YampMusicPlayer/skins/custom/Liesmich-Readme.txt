@@ -15,7 +15,7 @@ Dieses Verzeichnis ist fuer einen eigenen Skin gedacht.
 4. Eigene Attribute der Listen (itemPos, itemSize, itemFont0, itemSizeLine1, iconFilePos ...) werden genauso umgerechnet.
 5. Anbieter der Cover und Liedtexte: prov_deezer.png und prov_lrclib.png ersetzen prov_google.png und prov_chartlyrics.png.
    Alte Pfade (skins/default, skins/defaultTV, die alten Bilder) leitet Yamp um.
-6. Ist der Skin an diese Version angepasst, hier eine leere Datei V<Version>.ver anlegen, zum Beispiel V3.4.ver.
+6. Ist der Skin an diese Version angepasst, hier eine leere Datei V<Version>.ver anlegen, zum Beispiel V3.3.5.ver.
    Dann kommt der Hinweis auf einen alten Skin nicht mehr.
 
 Startet Yamp nach einer Aenderung nicht mehr, Yamp.xml umbenennen oder loeschen und die GUI neu starten.
@@ -37,7 +37,7 @@ This folder is for your own skin.
 4. The own attributes of the lists (itemPos, itemSize, itemFont0, itemSizeLine1, iconFilePos ...) are converted as well.
 5. Providers of covers and lyrics: prov_deezer.png and prov_lrclib.png replace prov_google.png and prov_chartlyrics.png.
    Yamp redirects old paths (skins/default, skins/defaultTV, the old pictures).
-6. When the skin matches this version, create an empty file V<version>.ver here, for example V3.4.ver.
+6. When the skin matches this version, create an empty file V<version>.ver here, for example V3.3.5.ver.
    Then the message about an old skin is not shown any more.
 
 If Yamp does not start after a change, rename or delete Yamp.xml and restart the GUI.

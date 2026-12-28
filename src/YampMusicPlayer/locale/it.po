@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: YampMusicPlayer v3.3.2\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-28 16:46+0100\n"
+"POT-Creation-Date: 2026-12-28 18:53+0100\n"
 "PO-Revision-Date: 2025-09-26 19:22+0200\n"
 "Last-Translator: Mr.Servo <mrservo via GitHub.com>\n"
 "Language-Team: Dario Croci <spaeleus@croci.org>\n"
@@ -170,6 +170,9 @@ msgstr "A r t i s t i"
 msgid "AUDIO"
 msgstr ""
 
+msgid "About YAMP Music Player"
+msgstr "Informazioni su YAMP Music Player"
+
 #, python-format
 msgid "Access to %s failed."
 msgstr "Accesso a %s non riuscito."
@@ -246,6 +249,9 @@ msgstr "Artista - Titolo - Album"
 msgid "Artist and Title"
 msgstr "Artista e titolo"
 
+msgid "Artist art"
+msgstr "Immagini artisti"
+
 msgid ""
 "Artist-Art-Pictures\n"
 "downloading: "
@@ -274,6 +280,9 @@ msgstr "Audio sempre"
 
 msgid "Audio only on Start only"
 msgstr "Solo audio solo all'avvio"
+
+msgid "Authors"
+msgstr "Autori"
 
 msgid "Auto move Off"
 msgstr "Spostamento automatico Off"
@@ -394,6 +403,9 @@ msgstr ""
 "Formattazione errata?\n"
 "\n"
 "Selezione dimensioni display <custom> disabilitata."
+
+msgid "Cover"
+msgstr "Copertine"
 
 msgid "Cover color"
 msgstr "Colore cover"
@@ -692,6 +704,9 @@ msgstr "Suggerimenti"
 msgid "Include subdirs in slideshow (custom or artwork) directory"
 msgstr "Includere sottodirectory alla directory slide show (personalizzate o artwork)"
 
+msgid "Info"
+msgstr "Info"
+
 msgid "Insert Blank Video after Video"
 msgstr "Inserire video nero dopo il video (sfondo nitido per messaggi)"
 
@@ -734,11 +749,17 @@ msgstr "Layout visualizzazione >brano successivo<"
 msgid "Layout of Title of Filelist"
 msgstr "Layout titolo elenco file"
 
+msgid "License"
+msgstr "Licenza"
+
 msgid "Line number for scrolling (this line stays selected)"
 msgstr "Numero della riga di scorrimento (questa riga rimane fissa durante lo scorrimento)"
 
 msgid "List of Storage Devices"
 msgstr "Elenco dispositivi di archiviazione"
+
+msgid "Lyrics"
+msgstr "Testi"
 
 msgid ""
 "Lyrics  have been changed\n"
@@ -957,6 +978,9 @@ msgstr "Nessun dato temporale nei testi, opzione offset non disponibile"
 
 msgid "OK"
 msgstr "Ok"
+
+msgid "OK: opens or closes this section"
+msgstr "OK: apre o chiude questa sezione"
 
 msgid "Offset for lyrics display while playing (milliseconds)"
 msgstr "Offset per le righe di testo durante riproduzione (millisecondi)"
@@ -1271,6 +1295,9 @@ msgstr "Dimensioni display box in uso"
 msgid "Skin"
 msgstr "Skin"
 
+msgid "Skins"
+msgstr "Skin"
+
 msgid "Slide is the last slide and can not be removed"
 msgstr "La slide è l'ultima e non può essere rimossa"
 
@@ -1285,6 +1312,9 @@ msgstr "Ordinamento playlist Z-A"
 
 msgid "Sorting of screensaver pictures"
 msgstr "Ordinamento immagini screensaver"
+
+msgid "Source code"
+msgstr "Codice sorgente"
 
 msgid "Standard Screensaver"
 msgstr "Screensaver standard"
@@ -1321,6 +1351,9 @@ msgstr "Allineamento orizzontale testo righe 1(...3)"
 
 msgid "Text length line(s) 1(..3)"
 msgstr "Lunghezza testo righe 1(...3)"
+
+msgid "Thanks to"
+msgstr "Grazie a"
 
 msgid "The database is empty. Online-search for fanart-pictures has been deactivated. To get all advantages from the database, think about adding files to it... As long as the online search is deactivated, you will not see this message again!"
 msgstr "Il database è vuoto. La ricerca online delle immagini fanart è stata disattivata. Per ottenere tutti i vantaggi dal database, aggiungervi dei file... Finché la ricerca online è disattivata, questo messaggio non apparirà più!"
@@ -1381,6 +1414,9 @@ msgstr "Riproduzione casuale On/Off"
 msgid "Track-No"
 msgstr "Traccia n°"
 
+msgid "Translators"
+msgstr "Traduttori"
+
 msgid "Tv PL endless, TvLong shuffle"
 msgstr "TV play infinito, TV Lungo casuale"
 
@@ -1395,6 +1431,9 @@ msgstr "Playlist non ordinata"
 
 msgid "Use single directory for lyrics"
 msgstr "Utilizzare directory unica per i testi"
+
+msgid "Version"
+msgstr "Versione"
 
 msgid ""
 "Version News\n"
@@ -3278,10 +3317,10 @@ msgstr ""
 
 msgid ""
 "recommended = default:\n"
-"search online at deezer.com"
+"search online at deezer.com, then apple.com"
 msgstr ""
 "consigliato = predefinito:\n"
-"ricercare online su deezer.com"
+"ricercare online su deezer.com, poi apple.com"
 
 msgid ""
 "recommended = default:\n"
@@ -3356,8 +3395,14 @@ msgstr "Cercare nei tag ID3 (mp3, flac, m4a, mp4)"
 msgid "search in lyrics-directory"
 msgstr "Cercare in directory testi"
 
+msgid "search online at apple.com"
+msgstr "ricercare online su apple.com"
+
 msgid "search online at deezer.com"
 msgstr "ricercare online su deezer.com"
+
+msgid "search online at deezer.com, then apple.com"
+msgstr "ricercare online su deezer.com, poi apple.com"
 
 msgid "search online at lrclib.net"
 msgstr "ricercare online su lrclib.net"
