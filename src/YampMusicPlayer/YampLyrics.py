@@ -19,13 +19,9 @@
 #
 #######################################################################
 
-from bs4 import BeautifulSoup
 from os import remove
 from os.path import join, exists, isfile
 from re import sub
-from requests import get
-from urllib.parse import quote, unquote
-from xml.etree.cElementTree import fromstring as xml_fromstring
 from enigma import eListboxPythonMultiContent, eListbox, eTimer, fontRenderClass, RT_VALIGN_CENTER, RT_HALIGN_LEFT
 from Components.ActionMap import ActionMap, HelpableActionMap
 from Components.config import config
@@ -43,8 +39,8 @@ from Tools.BoundFunction import boundFunction
 from skin import parseFont
 from .YampBoxDisplay import YampLCDRunningScreenV33, YampLCDScreenV33
 from .YampPixmaps import YampCoverArtPixmap
-from .YampCommonFunctions import loadUrl, readID3Infos
-from .YampGlobals import yampDir, COVERS_NO, LYRICSS_NO, LYRICSS_AZ, STATE_PLAY, LYRICSS_CHARTL, LYRICSS_LYRDIR, LYRICSS_FILE
+from .YampCommonFunctions import isSameName, loadUrl, readID3Infos
+from .YampGlobals import yampDir, COVERS_NO, LYRICSS_NO, STATE_PLAY, LYRICSS_LRCLIB, LYRICSS_LYRDIR, LYRICSS_FILE
 from .YampLyricsFunctions import getLyricsFileNames, getLyricsID3, searchLyricsfromFiles, textToList, addTimeOffset, delLyricsLine, lyricsClean
 from .myLogger import LOG
 from . import _
@@ -66,8 +62,6 @@ class YampLyricsScreenV33(Screen, HelpableScreen):
 		self["title"] = Label(_("YAMP Music Player Lyrics"))
 		self.lyricslist = YampLyricsList()
 		self.lyrics = ''
-		self.lyricsAzError = ''
-		self.lyricsChartError = ''
 		self.lyricsEditMode = False
 		self.editIndex = 0
 		self.copiedLine = ''
@@ -196,8 +190,8 @@ class YampLyricsScreenV33(Screen, HelpableScreen):
 # -----------------------------
 # Show Lyrics methods
 #
-# 1. Look for lyrics in ID3 tag (for mp3s, flac), 2. Look for lyrics in lyrics directory, 3. Search lyrics with azlyrics.com 4. Search lyrics with chartlyrics.com
-# 1..4 are only the 4 methods; the actual search sequence is defined in the config
+# 1. Look for lyrics in ID3 tag (for mp3s, flac), 2. Look for lyrics in lyrics directory, 3. Search lyrics at lrclib.net
+# 1..3 are only the methods; the actual search sequence is defined in the config
 
 	def getLyrics(self):
 		self.pixNumLyrics = LYRICSS_NO
@@ -218,163 +212,63 @@ class YampLyricsScreenV33(Screen, HelpableScreen):
 			self.lyricsChanged()
 		if self.searchFile(songFilename):
 			self.lyricsChanged()
-		self.searchAZlyrics()
-		self.searchChartlyrics()
+		self.searchLrclib()
 
-	# Lyrics search azlyrics.com
-	def searchAZlyrics(self):
-		self.lyricsAzError = ''
-		if config.plugins.yampmusicplayer.prioLyrics1.value == 'lyricsAZ':
-			prio = 1
-		elif config.plugins.yampmusicplayer.prioLyrics2.value == 'lyricsAZ':
-			prio = 2
-		elif config.plugins.yampmusicplayer.prioLyrics3.value == 'lyricsAZ':
-			prio = 3
-		elif config.plugins.yampmusicplayer.prioLyrics4.value == 'lyricsAZ':
-			prio = 4
-		else:
+	# Lyrics search lrclib.net
+	def searchLrclib(self):
+		settings = config.plugins.yampmusicplayer
+		prioList = [x.value for x in (settings.prioLyrics1, settings.prioLyrics2, settings.prioLyrics3, settings.prioLyrics4)]
+		if "lyricsLRC" not in prioList:
 			return
-		LOG('\nYampLyricsScreen: searchAzLyrics: Start:  artist: %s title: %s ' % (self.artist, self.songtitle), 'all')
-		if self.lyricsFoundPrio < prio:
-			return  # already found with higher priority
-		artist = self.artist.lower()
-		title = self.songtitle.lower()
-		artist = self.replaceAzlyricsSpecial(artist)
-		artistList = [artist]
-		artistList.append(sub('^the', '', artist))  # remove leading 'the'
-		artistList.append(sub('(feat)(.*)', '', artist))  # remove 'featuring....'
-		titleNoBrackets, titleNoExt, titleNoBrackNoExt = "", "", ""
+		prio = prioList.index("lyricsLRC") + 1
+		if self.lyricsFoundPrio < prio or "n/a" in (self.artist, self.songtitle) or not self.artist or not self.songtitle:
+			return  # already found with higher priority or nothing to search for
+		titles = [self.songtitle]
+		shortTitle = sub(r"\s*[(\[].*?[)\]]|\s+-\s.*$", "", self.songtitle).strip()  # "Title (Live) - Remastered" -> "Title"
+		if shortTitle and shortTitle != self.songtitle:
+			titles.append(shortTitle)
+		self.askLrclib(prio, (self.artist, self.songtitle), titles)
+
+	def askLrclib(self, prio, song, titles):
+		callback = boundFunction(self.lrclibFound, prio, song, titles[1:])
+		loadUrl(self, "https://lrclib.net/api/search", params={"artist_name": song[0], "track_name": titles[0]}, timeout=GETLYRICSTIMEOUT, callback=callback, fail=boundFunction(self.lrclibFailed, song))
+
+	def lrclibFound(self, prio, song, titles, response):
+		if song != (self.artist, self.songtitle) or self.lyricsFoundPrio < prio:
+			return  # another title in the meantime or already found with higher priority
 		try:
-			titleNoBrackets = sub(r'\([^)]*\)', '', title)  # remove everything between brackets
-		except Exception as e:
-			LOG('YampLyricsScreen: searchAzLyrics:NoBrackets: title remove brackets: EXCEPT: ' + str(e), 'err')
-		try:
-			titleNoExt = sub(r'\-[\w|\d|"|\'|\s]*$', '', title)  # remove everything beginning with last "-" (title extension)
-			titleNoBrackNoExt = sub(r'\-[\w|\d|\s]*$', '', titleNoBrackets)  # same without everything between brackets
-		except Exception as e:
-			LOG('YampLyricsScreen: searchAzLyrics:NoExt title remove Extension: EXCEPT: ' + str(e), 'err')
-		title = self.replaceAzlyricsSpecial(title)
-		titleNoBrackets = self.replaceAzlyricsSpecial(titleNoBrackets)
-		titleNoExt = self.replaceAzlyricsSpecial(titleNoExt)
-		titleNoBrackNoExt = self.replaceAzlyricsSpecial(titleNoBrackNoExt)
-		titleList = [title, titleNoExt, titleNoBrackets, titleNoBrackNoExt]
-		titleList.append(title[:-1])  # remove last letter songtitle (maybe ' )
-		titleList.append(titleNoBrackets[:-1])
-		titleList.append(titleNoExt[:-1])
-		titleList.append(titleNoBrackNoExt[:-1])
-		titleList.append(sub('^the', '', title))  # remove leading 'the'
-		titleList.append(sub('^the', '', titleNoBrackets))
-		titleList.append(sub('^the', '', titleNoExt))
-		titleList.append(sub('^the', '', titleNoBrackNoExt))
-		artistList = sorted(set(artistList), key=artistList.index)  # remove doubles
-		titleList = sorted(set(titleList), key=titleList.index)
-		if len(artistList) == 0 or len(titleList) == 0:
+			entries = [x for x in response.json() if (x.get("syncedLyrics") or x.get("plainLyrics")) and isSameName(x.get("artistName") or "", song[0])]
+		except ValueError as e:
+			self.lrclibFailed(song, str(e))
 			return
-		servAnswer = 0
-		servReason = ''
-		user_agent = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:91.0) Gecko/20100101 Firefox/91.0'
-		headers = {'User-Agent': user_agent}
-		base = 'https://www.azlyrics.com/'
-		baselyrics = base + 'lyrics/'
-		found = False
-		resp = ""
-		for a in artistList:
-			if found:
-				break
-			for t in titleList:
-				resp = self.checkAzlyricsOptions(baselyrics, headers, a, t)
-				if isinstance(resp, str):  # SSL Error
-					servAnswer = resp
-					servReason = ''
-					break
-				else:
-					if resp.status_code == 200:
-						found = True
-						break
-					else:
-						servAnswer = resp.status_code
-						servReason = resp.reason
-		if isinstance(resp, str):  # SSL Error
-			l = None
-		else:
-			soup = BeautifulSoup(resp.content, "html.parser")
-			l = soup.find_all("div", attrs={"class": None, "id": None})
-		if not l:
-			self.lyricsAzError = _("Not found on azlyrics. Answer from Server: ") + '\n' + str(servAnswer) + ' ' + servReason
-			if self.pixNumLyrics == LYRICSS_NO:  # already found with lower priority?
-				self.lyrics = self.lyricsAzError + '\n\n' + self.lyricsChartError
-				self.lyricsChanged()
-		elif l:
-			t = [x.getText() for x in l]
-			self.lyrics = str(t[0])
-			self.pixNumLyrics = LYRICSS_AZ
+		if entries:
+			seconds = self.getSeconds(self.length)
+			# the time stamps only fit if the length is the same
+			entries.sort(key=lambda x: (abs((x.get("duration") or 0) - seconds) > 3, not x.get("syncedLyrics")))
+			entry = entries[0]
+			isSameLength = not seconds or abs((entry.get("duration") or 0) - seconds) <= 3
+			self.lyrics = isSameLength and entry.get("syncedLyrics") or entry.get("plainLyrics") or entry.get("syncedLyrics")
+			self.pixNumLyrics = LYRICSS_LRCLIB
 			self.lyricsFoundPrio = prio
 			self.lyricsChanged()
+		elif titles:
+			self.askLrclib(prio, song, titles)
+		elif self.pixNumLyrics == LYRICSS_NO:  # already found with lower priority?
+			self.lyrics = _("No lyrics found at %s") % "lrclib.net"
+			self.lyricsChanged()
 
-	def checkAzlyricsOptions(self, baselyrics, headers, artist, title):
-		search_url = baselyrics + artist + "/" + title + ".html"
-		try:
-			resp = get(search_url, headers=headers, allow_redirects=True, verify=True)
-		except Exception as e:
-			resp = str(e)
-			LOG('YampLyricsScreen: checkAzlyricsOptions: EXCEPT: ' + str(e), 'err')
-		return resp
+	def lrclibFailed(self, song, errMsg):
+		if song == (self.artist, self.songtitle) and self.pixNumLyrics == LYRICSS_NO:
+			self.lyrics = _("Access to %s failed.") % "lrclib.net" + "\n\n" + errMsg
+			self.lyricsChanged()
 
-	def replaceAzlyricsSpecial(self, text):
-		text = sub(r'[(,),\',\-,\s]', '', text)
-		text = text.replace("’", "").replace("!", "i")
-		text = text.replace('ä', 'a').replace('ö', 'o').replace('ü', 'u')
-		return text
-
-	# Lyrics search chartlyrics.com
-	def searchChartlyrics(self):
-		self.lyricsChartError = ''
-		if config.plugins.yampmusicplayer.prioLyrics1.value == 'lyricsChart':
-			prio = 1
-		elif config.plugins.yampmusicplayer.prioLyrics2.value == 'lyricsChart':
-			prio = 2
-		elif config.plugins.yampmusicplayer.prioLyrics3.value == 'lyricsChart':
-			prio = 3
-		elif config.plugins.yampmusicplayer.prioLyrics4.value == 'lyricsChart':
-			prio = 4
-		else:
-			return
-		if self.lyricsFoundPrio < prio:
-			return  # already found with higher priority
-		artist = self.artist.replace("'", "")
-		title = self.songtitle.replace("'", "")
-		if artist and title:
-			url = "http://api.chartlyrics.com/apiv1.asmx/SearchLyricDirect?artist=%%22%s%%22&song=%%22%s%%22" % (quote(artist), quote(title))
-			callback = boundFunction(self.getLyricsParseXML, prio)
-			loadUrl(self, url, timeout=GETLYRICSTIMEOUT, callback=callback, fail=self.getChartlyricsFailed)
-
-	def getLyricsParseXML(self, prio, xmlstring):
-		if self.lyricsFoundPrio < prio:
-			return  # already found with higher priority
-		xmlElement = xml_fromstring(xmlstring.text)
-		lyrics = (unquote(xmlElement.findtext("{http://api.chartlyrics.com/}Lyric") or "").encode("utf-8", 'ignore'))
-		title = (unquote(xmlElement.findtext("{http://api.chartlyrics.com/}LyricSong") or "").encode("utf-8", 'ignore'))
-		artist = (unquote(xmlElement.findtext("{http://api.chartlyrics.com/}LyricArtist") or "").encode("utf-8", 'ignore'))
-		if lyrics:
-			try:
-				self.lyrics = lyrics
-				self.pixNumLyrics = LYRICSS_CHARTL
-				self.lyricsFoundPrio = prio
-				self.lyricsChanged()
-			except Exception as e:
-				LOG('YampLyricsScreen: getLyricsParseXML: self.lyrics: EXCEPT: ' + str(e), 'err')
-		else:
-			self.lyricsChartError = _('Lyrics for this title not found on chartlyrics.com')
-			if self.pixNumLyrics == LYRICSS_NO:  # already found with lower priority?
-				self.lyrics = self.lyricsAzError + '\n\n' + self.lyricsChartError
-				self.lyricsChanged()
-
-	def getChartlyricsFailed(self, errMsg):
-		self.lyricsChartError = _("Access to chartlyrics.com failed.") + "\n\n%s" % errMsg
-		if self.pixNumLyrics == LYRICSS_NO:  # already found with lower priority?
-			self.lyrics = self.lyricsAzError + '\n\n' + self.lyricsChartError
-			if self.lyricsFoundPrio == LYRICSS_NO:
-				self.lyricsChanged()
+	def getSeconds(self, length):  # "3:45" or "1:02:03"
+		seconds = 0
+		for part in length.split(":"):
+			if not part.isdigit():
+				return 0
+			seconds = seconds * 60 + int(part)
+		return seconds
 
 	# Lyrics search ID3
 	def searchId3(self, songFilename):
@@ -496,7 +390,7 @@ class YampLyricsScreenV33(Screen, HelpableScreen):
 		LOG('YampLyricsScreen: autoSaveLyrics start: autoSaveLyrics: %d' % (config.plugins.yampmusicplayer.autoSaveLyrics.value), 'all')
 		if not config.plugins.yampmusicplayer.autoSaveLyrics.value:
 			return
-		if not self.pixNumLyrics == LYRICSS_CHARTL and not self.pixNumLyrics == LYRICSS_AZ:
+		if self.pixNumLyrics != LYRICSS_LRCLIB:
 			return
 		if (exists(self.lyricsFileNameLong) or exists(self.lyricsFileNameLrcLong)) and (isfile(self.lyricsFileNameLong) or isfile(self.lyricsFileNameLrcLong)):
 			return
@@ -509,9 +403,8 @@ class YampLyricsScreenV33(Screen, HelpableScreen):
 			for line in self.txtLines:
 				text = text + self.tiStamp[index] + line + '\n'
 				index += 1
-			file = open(self.lyricsFileNameLong, "w")
-			file.write(text)
-			file.close()
+			with open(self.lyricsFileNameLong, "w", encoding="utf-8") as file:
+				file.write(text)
 			self.timeStampChanged = self.lyrisFileChanged = False
 			self.session.open(MessageBox, _("Lyrics saved to %s") % (self.lyricsFileNameLong), type=MessageBox.TYPE_INFO, timeout=5)
 		except Exception as e:
@@ -602,9 +495,6 @@ class YampLyricsScreenV33(Screen, HelpableScreen):
 		self.autoMove()
 		if self.parent.coverChangedLyrics:
 			self.parent.coverChangedLyrics = False
-			self.setCover()
-		if self.parent.coverChangedGoogleLyrics:
-			self.parent.coverChangedGoogleLyrics = False
 			self.setCover()
 		if self.songtitle != self.parent.currTitle:  # new Song
 			LOG('YampLyricsScreen: updateInfoCyclic: new song: songtitle: %s  parentsongtitle: %s' % (self.songtitle, self.parent.currTitle), 'all')

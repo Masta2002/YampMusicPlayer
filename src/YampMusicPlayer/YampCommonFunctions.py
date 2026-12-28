@@ -21,6 +21,8 @@
 from datetime import timedelta
 from os.path import getsize, splitext, basename
 from requests import get, exceptions
+from time import sleep
+from unicodedata import combining, normalize
 from tinytag import TinyTag
 from mutagen import File
 from mutagen.easyid3 import EasyID3
@@ -172,7 +174,12 @@ def getUrlData(url, filename=None, params=None, headers=None, timeout=(3.05, 6))
 	errMsg = ""
 	response = None
 	try:
-		response = get(url, params=params, headers={"User-Agent": USERAGENT} | (headers or {}), timeout=timeout)
+		for retry in range(3):
+			response = get(url, params=params, headers={"User-Agent": USERAGENT} | (headers or {}), timeout=timeout)
+			if response.status_code not in (429, 503):
+				break
+			wait = response.headers.get("Retry-After", "")
+			sleep(min(int(wait), 10) if wait.isdigit() else 2)  # the server is busy, runs in the background
 		response.raise_for_status()
 		if filename:
 			with open(filename, "wb") as f:
@@ -197,3 +204,13 @@ def loadUrl(screen, url, filename=None, params=None, headers=None, timeout=(3.05
 		callFromThread(deliver, *getUrlData(url, filename, params, headers, timeout))
 
 	callInThread(download)
+
+
+def simplifyName(name):
+	# for comparing names: lower case, no accents, only letters and digits
+	return "".join(x for x in normalize("NFKD", name.casefold()) if x.isalnum() and not combining(x))
+
+
+def isSameName(name1, name2):
+	name1, name2 = simplifyName(name1), simplifyName(name2)
+	return bool(name1 and name2) and (name1 in name2 or name2 in name1)

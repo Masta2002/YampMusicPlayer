@@ -256,9 +256,9 @@ class YampConfigScreenV33(Screen, ConfigListScreen):
 		self.list.append(self.confCoverSearchP4)
 		self.confCoverSearchP5 = getConfigListEntry(_("Cover search priority 5 (lowest)"), config.plugins.yampmusicplayer.prioCover5)
 		self.list.append(self.confCoverSearchP5)
-		self.confCoverSearchVideo = getConfigListEntry(_("Google cover search for videos"), config.plugins.yampmusicplayer.searchGoogleCoverVideo)
+		self.confCoverSearchVideo = getConfigListEntry(_("Online cover search for videos"), config.plugins.yampmusicplayer.searchGoogleCoverVideo)
 		self.list.append(self.confCoverSearchVideo)
-		self.confCoverSave = getConfigListEntry(_("Google cover auto save in title directory"), config.plugins.yampmusicplayer.saveCover)
+		self.confCoverSave = getConfigListEntry(_("Online cover auto save in title directory"), config.plugins.yampmusicplayer.saveCover)
 		self.list.append(self.confCoverSave)
 
 		# Lyrics Search
@@ -451,7 +451,7 @@ class YampConfigScreenV33(Screen, ConfigListScreen):
 		try:
 			currSelection = self["config"].getCurrent()
 			txtYellow = ("")
-			txtCoverSearch = _("left-right:\n\nOptions should be self-explaining.\n\nAllowed extensions: '.jpg', '.jpeg','.png', '.gif'\nThe options are processed in the priority order; when a Cover is found, no further searching in lower priorities\n\n Google-Search does not always find pictures with good resolution, so other options are preferable.\n\n")
+			txtCoverSearch = _("left-right:\n\nOptions should be self-explaining.\n\nAllowed extensions: '.jpg', '.jpeg','.png', '.gif'\nThe options are processed in the priority order; when a Cover is found, no further searching in lower priorities\n\n")
 			txtLyricsSearch = _("left-right\n\nOptions should be self-explaining.\n\nAllowed file extensions: .txt, .lrc (lrc with Karaoke time stamps).\n\nLyrics-directory depends on the setting in General Adjustments: Song directory or Common Lyrics directory\n\nThe options are processed in the priority order; when Lyrics are found, no further searching in lower priorities\n\n")
 			if currSelection == self.confSepGen:
 				self["help"].setText(_("More help is available at\n\nwww.vuplus-support.org/wbb4\n and\nboard.newnigma2.to/wbb4/\n\njust search for Yamp.\n\nA manual is available there for download also, and 'Frequently Asked Questions' (FAQ).\nPlease use it. :-)\n\nHave fun!\n\n@AlfredENeumann & @ekremtt"))
@@ -512,7 +512,7 @@ class YampConfigScreenV33(Screen, ConfigListScreen):
 			elif currSelection == self.confCoverSearchP4:
 				self["help"].setText(txtCoverSearch + _("default: off"))
 			elif currSelection == self.confCoverSearchP5:
-				self["help"].setText(txtCoverSearch + _("recommended = default:\nsearch at google online"))
+				self["help"].setText(txtCoverSearch + _("recommended = default:\nsearch online at deezer.com"))
 			elif currSelection == self.confCoverSearchVideo:
 				self["help"].setText(_("left-right:\n\n this is adjustable, as Cover Search for Videos sometimes has strange results.\n\ndefault: Off"))
 			elif currSelection == self.confCoverSave:
@@ -524,9 +524,9 @@ class YampConfigScreenV33(Screen, ConfigListScreen):
 			elif currSelection == self.confLyrSearchP2:
 				self["help"].setText(txtLyricsSearch + _("recommended = default:\nsearch in ID3-tags"))
 			elif currSelection == self.confLyrSearchP3:
-				self["help"].setText(txtLyricsSearch + _("recommended = default:\nsearch at azlyrics.com online"))
+				self["help"].setText(txtLyricsSearch + _("recommended = default:\nsearch online at lrclib.net"))
 			elif currSelection == self.confLyrSearchP4:
-				self["help"].setText(txtLyricsSearch + _("recommended = default:\nsearch at chartlyrics.com online"))
+				self["help"].setText(txtLyricsSearch + _("default: off"))
 			elif currSelection == self.confLyrAutoSave:
 				self["help"].setText(_("left-right:\n\n On: Online found Lyrics are saved in Title-Directory or in Lyrics Directory, depending on setting under 'General Adjustments, Use single directory for lyrics'.\n\ndefault: Off"))
 			elif currSelection == self.confSepFanartSearch:

@@ -38,7 +38,7 @@ from os import access, listdir, makedirs, R_OK, remove, stat, W_OK, walk
 from os.path import basename, dirname, exists, isdir, isfile, join, splitext
 from PIL import Image
 from random import shuffle
-from re import compile, findall, I, split, sub
+from re import compile, I, split, sub
 from shutil import copyfile
 from sqlite3 import connect, IntegrityError, Row
 from threading import Lock, Thread
@@ -68,12 +68,12 @@ from Tools.Directories import resolveFilename, SCOPE_CONFIG
 from . import _, __version__
 from .myLogger import LOG
 from .YampBoxDisplay import YampLCDRunningScreenV33, YampLCDScreenV33
-from .YampCommonFunctions import loadUrl, readID3Infos
+from .YampCommonFunctions import isSameName, loadUrl, readID3Infos
 from .YampConfig import YampConfigScreenV33
 from .YampDatabaseList import DblistEntryComponent, DblistStackEntry, YampDatabaseList
 from .YampFileFunctions import readRcButtonTexts, writeLcd, writeLcdRunning
 from .YampFileList import YampFileList
-from .YampGlobals import ALBUMLIST, ALBUMTITLELIST, ARTISTALBUMLIST, ARTISTLIST, ARTISTTITLELIST, COVER_MAXINDEX, COVERS_ALB, COVERS_DIRANY, COVERS_FLAC, COVERS_GOOGLE, COVERS_M4A, COVERS_MP3, COVERS_MP4, COVERS_NO, COVERS_OGG, COVERS_TITLE, DATEALBUMLIST, DATELIST, DATETITLELIST, FANARTTVAPPAPIFILE, GENREALBUMLIST, GENRELIST, GENRETITLELIST, LYRICSS_NO, MENULIST, minList, PLAYLISTLIST, SEARCHALBUMLIST, SEARCHALBUMTITLELIST, SEARCHARTISTLIST, SEARCHARTISTTITLELIST, SEARCHDATELIST, SEARCHFILELIST, SEARCHGENRELIST, SEARCHPLAYLISTLIST, SEARCHTITLELIST, secList, STATE_NONE, STATE_PAUSE, STATE_PLAY, STATE_STOP, THREAD_FINISHED, THREAD_WORKING, TITLELIST, yampDir, yampTitlecaseNochange
+from .YampGlobals import ALBUMLIST, ALBUMTITLELIST, ARTISTALBUMLIST, ARTISTLIST, ARTISTTITLELIST, COVER_MAXINDEX, COVERS_ALB, COVERS_DIRANY, COVERS_FLAC, COVERS_ONLINE, COVERS_M4A, COVERS_MP3, COVERS_MP4, COVERS_NO, COVERS_OGG, COVERS_TITLE, DATEALBUMLIST, DATELIST, DATETITLELIST, FANARTTVAPPAPIFILE, GENREALBUMLIST, GENRELIST, GENRETITLELIST, LYRICSS_NO, MENULIST, minList, PLAYLISTLIST, SEARCHALBUMLIST, SEARCHALBUMTITLELIST, SEARCHARTISTLIST, SEARCHARTISTTITLELIST, SEARCHDATELIST, SEARCHFILELIST, SEARCHGENRELIST, SEARCHPLAYLISTLIST, SEARCHTITLELIST, secList, STATE_NONE, STATE_PAUSE, STATE_PLAY, STATE_STOP, THREAD_FINISHED, THREAD_WORKING, TITLELIST, yampDir, yampTitlecaseNochange
 from .YampHelp import YampHelpScreenV33
 from .YampLyrics import YampLyricsScreenV33
 from .YampLyricsFunctions import getLyricsID3, searchLyricsfromFiles, textToList
@@ -354,11 +354,8 @@ class YampScreenV33(Screen, InfoBarBase, InfoBarSeek, InfoBarNotifications, Help
 		self.virtKeyboardActive = False
 		self.pixNumCover = COVERS_NO
 		self.requestNum = 0
-		self.requestNumSav1 = 0
-		self.requestNumSav2 = 0
 		self.coverIndex = 0
 		self.coverChangedLyrics = False  # for Lyrics
-		self.coverChangedGoogleLyrics = False  # for Lyrics
 		self.artistIdFanart = 0  # for fanart download
 		self.artistFanartDl = ''  # for fanart download
 		self.artistFanartDlFinished = False
@@ -490,7 +487,7 @@ class YampScreenV33(Screen, InfoBarBase, InfoBarSeek, InfoBarNotifications, Help
 			LOG('YampScreen: checkSkinFiles: EXCEPT skinReqPng: %s' % (str(e)), 'err')
 		try:
 			if not failed:
-				for req in ('prov_no.png', 'prov_mp3.png', 'prov_flac.png', 'prov_file.png', 'prov_chartlyrics.png', 'prov_genius.png', 'prov_azlyrics.png', 'prov_mp4.png', 'prov_m4a.png', 'prov_ogg.png', 'prov_lyricsdir.png', 'prov_fileany.png', 'prov_filealbum.png', 'prov_google.png', 'prov_filetitle.png'):  # check Png Provider
+				for req in ('prov_no.png', 'prov_mp3.png', 'prov_flac.png', 'prov_file.png', 'prov_lrclib.png', 'prov_mp4.png', 'prov_m4a.png', 'prov_ogg.png', 'prov_lyricsdir.png', 'prov_fileany.png', 'prov_filealbum.png', 'prov_deezer.png', 'prov_filetitle.png'):  # check Png Provider
 					if req not in flist:
 						failed = path + '/prov/' + req
 						break
@@ -4016,21 +4013,12 @@ class YampScreenV33(Screen, InfoBarBase, InfoBarSeek, InfoBarNotifications, Help
 				self.coverChangedLyrics = True  # for Lyrics
 			self.createLcdCoverImage(join(yampDir, "skins", config.plugins.yampmusicplayer.yampSkin.value, 'no_coverArt.png'))
 			return
-		if num == COVERS_GOOGLE:
-			LOG('YampScreen: coverChanged: coverChangedGoogle = True', 'all')
-			self["coverArt"].showCoverArt(filename)
-			name, pix = self.getCoverArtFile()
-			LOG('YampScreen: coverChanged: coverChangedGoogleLyrics = True: getCoverArtFile: %s' % (name), 'all')
-			if self.lyricsScreenActive:
-				self.coverChangedGoogleLyrics = True  # for Lyrics
+		self["coverArt"].showCoverArt(filename)
+		name, pix = self.getCoverArtFile()
+		if self.lyricsScreenActive:
+			self.coverChangedLyrics = True  # for Lyrics
+		if num == COVERS_ONLINE:
 			self.saveCoverAuto(name)
-		else:
-			LOG('YampScreen: coverChanged: coverChanged else', 'all')
-			self["coverArt"].showCoverArt(filename)
-			name, pix = self.getCoverArtFile()
-			LOG('YampScreen: coverChanged: coverChangedLyrics = True  getCoverArtFile: %s' % (name), 'all')
-			if self.lyricsScreenActive:
-				self.coverChangedLyrics = True  # for Lyrics
 		self.createLcdCoverImage(name)
 
 	def createLcdCoverImage(self, picFile):
@@ -4089,7 +4077,7 @@ class YampScreenV33(Screen, InfoBarBase, InfoBarSeek, InfoBarNotifications, Help
 					if splitext(basename(filename))[0].lower().strip() == splitext(basename(destpath))[0].lower().strip():
 						LOG('YampScreen: saveCoverAuto: <title>.<ext> existing in: %s, do not save cover' % (dirname(destpath)), 'spe')
 						return
-			if configSave == 'albumNoPicture':
+			if configSave == 'albumNoAlbum':
 				filelist = self.fileListByExt(dirname(destpath), COVER_EXTENSIONS)
 				for filename in filelist:
 					if splitext(basename(filename))[0].lower().strip() == 'albumcover':
@@ -4102,7 +4090,7 @@ class YampScreenV33(Screen, InfoBarBase, InfoBarSeek, InfoBarNotifications, Help
 		except Exception as e:
 			LOG('YampScreen: saveCoverAuto: END: EXCEPT: %s' % (str(e)), 'err')
 
-# Look for cover in ID3 tag (mp3/mp4/m4a/flac/ogg), in current directory, albumCover in current directory, Search cover with Google, if enabled
+# Look for cover in ID3 tag (mp3/mp4/m4a/flac/ogg), in current directory, albumCover in current directory, search cover online, if enabled
 	def updateCover(self, artist, album, title, path=""):
 		self.coverFoundPrio = COVERS_NO
 		self.pixNumCover = COVERS_NO
@@ -4127,89 +4115,52 @@ class YampScreenV33(Screen, InfoBarBase, InfoBarSeek, InfoBarNotifications, Help
 		LOG('YampScreen: updateCover: call coverChanged: filename: %s' % (filename), 'spe')
 		if filename:
 			self.coverChanged(filename)
-		LOG('YampScreen: updateCover: before searchCoverGoogle', 'spe')
-		self.searchCoverGoogle(artist, album, title, prioList)
+		self.searchCoverOnline(artist, album, title, prioList)
 
-# Search cover with Google, if enabled
-
-	def searchCoverGoogle(self, artist, album, title, prioList):
-		if 'coverGoogle' in prioList:
-			prio = prioList.index('coverGoogle') + 1
-		else:
+	# Search cover at deezer.com
+	def searchCoverOnline(self, artist, album, title, prioList):
+		if "coverGoogle" not in prioList:  # the value of the setting is still the old one
 			return
-		LOG('YampScreen: searchCoverGoogle: currentIsVideo: %d  configSearchVideo: %d' % (self.currentIsVideo, config.plugins.yampmusicplayer.searchGoogleCoverVideo.value), 'spe')
-		if self.currentIsVideo and not config.plugins.yampmusicplayer.searchGoogleCoverVideo.value:
+		prio = prioList.index("coverGoogle") + 1
+		if self.coverFoundPrio < prio or self.currentIsVideo and not config.plugins.yampmusicplayer.searchGoogleCoverVideo.value:
 			return
-		LOG('YampScreen: searchCoverGoogle: prio: %d  coverFoundPrio: %d' % (prio, self.coverFoundPrio), 'spe')
-		if self.coverFoundPrio < prio:
-			return  # already found with higher priority
-		LOG('YampScreen: call getGoogleCover', 'spe')
-		self.getGoogleCover(artist, album, title, prio)
+		if artist and artist != "n/a":
+			searches = [(kind, name) for kind, name in (("album", album), ("track", title)) if name and name != "n/a"]
+			self.askDeezer(prio, self.requestNum, artist, searches)
 
-	def getGoogleCover(self, artist, album, title, prio):
-		LOG('YampScreen: getGoogleCover: Start: artist: %s  album: %s  title: %s' % (artist, album, title), 'spe')
-		if artist == 'n/a':
-			artist = ''
-		if album == 'n/a':
-			album = ''
-		if title == 'n/a':
-			title = ''
-		if album == '+':
-			album = 'plus'
-		callback = boundFunction(self.coverGoogleUrlFound, prio, self.requestNum)
-		if artist and album:
-			url = "http://images.google.de/images?q=%s+%s&udm=2" % (quote_plus(artist), quote_plus(album))
-			LOG('YampScreen: getGoogleCover a, a: url: %s' % (url), 'spe')
-			loadUrl(self, url, callback=callback, fail=self.coverGoogleUrlFailed)
-		elif artist and title:
-			url = "http://images.google.de/images?q=%%22%s%%22+%%22%s%%22&udm=2" % (quote_plus(artist), quote_plus(title))
-			LOG('YampScreen: getGoogleCover a, t: url: %s' % (url), 'spe')
-			loadUrl(self, url, callback=callback, fail=self.coverGoogleUrlFailed)
-		elif title:
-			url = "http://images.google.de/images?q=%%22%s%%22&udm=2" % (quote_plus(title))
-			LOG('YampScreen: getGoogleCover title: url: %s' % (url), 'spe')
-			loadUrl(self, url, callback=callback, fail=self.coverGoogleUrlFailed)
-		else:
-			LOG('YampScreen: getGoogleCover No artist, title, album', 'all')
+	def askDeezer(self, prio, requestNum, artist, searches):
+		if searches:
+			kind, name = searches[0]
+			callback = boundFunction(self.deezerFound, prio, requestNum, artist, searches)
+			loadUrl(self, f"https://api.deezer.com/search/{kind}", params={"q": f"{artist} {name}", "limit": 10}, callback=callback, fail=self.coverOnlineFailed)
 
-	def coverGoogleUrlFound(self, prio, requestNum, response):
-		self.requestNumSav1 = requestNum
-		LOG('YampScreen: coverGoogleUrlFound self.requestNum: %d self.requestNumSav1 : %d' % (self.requestNum, self.requestNumSav1), 'spe')
-		if self.requestNum != self.requestNumSav1:
+	def deezerFound(self, prio, requestNum, artist, searches, response):
+		if self.requestNum != requestNum:
+			return  # another title in the meantime
+		name = searches[0][1]
+		try:
+			entries = response.json().get("data", [])
+		except ValueError as e:
+			self.coverOnlineFailed(str(e))
 			return
-		result = response.text
-		foundList = findall(r'\["(.*?)",', result)
-		LOG('YampScreen: coverGoogleUrlFound: foundList: %s' % foundList, 'spe')
-		url, ext = "", ""
-		for entry in findall(r'\["(.*?)",', result):
-			if url:
+		for entry in entries:
+			url = entry.get("cover_big") or entry.get("album", {}).get("cover_big")
+			if url and isSameName(entry.get("artist", {}).get("name", ""), artist) and isSameName(entry.get("title", ""), name):
+				filename = "/tmp/.coverartonline%s.jpg" % self.coverIndex
+				self.coverIndex = (self.coverIndex + 1) % COVER_MAXINDEX
+				loadUrl(self, url, filename, callback=boundFunction(self.coverDownloadFinished, filename, prio, requestNum), fail=self.coverOnlineFailed)
 				break
-			for x in COVER_EXTENSIONS:
-				if x in entry:
-					url, ext = entry, ext
-					break
-		if url:
-			LOG('YampScreen: coverGoogleUrlFound URL: %s ' % (url), 'spe')
-			filename = "/tmp/.coverartgoogle%s%s" % (self.coverIndex, ext)
-			self.coverIndex = (self.coverIndex + 1) % COVER_MAXINDEX
-			LOG('YampScreen: coverGoogleUrlFound: filename: %s ' % (filename), 'spe')
-			callback = boundFunction(self.coverDownloadFinished, filename, prio, requestNum)
-			loadUrl(self, url, filename, callback=callback, fail=self.coverGoogleUrlFailed)
 		else:
-			LOG('YampScreen: coverGoogleUrlFound: No cover found', 'spe')
+			self.askDeezer(prio, requestNum, artist, searches[1:])
 
-	def coverGoogleUrlFailed(self, errMsg):
-		LOG('YampScreen: coverGoogleUrlFailed: %s' % errMsg, 'err')
+	def coverOnlineFailed(self, errMsg):
+		LOG(f"YampScreen: coverOnlineFailed: {errMsg}", "err")
 
 	def coverDownloadFinished(self, filename, prio, requestNum, result):
-		self.requestNumSav2 = requestNum
-		LOG('YampScreen: coverDownloadFinished self.requestNum: %d self.requestNumSav2 : %d' % (self.requestNum, self.requestNumSav2), 'spe')
-		if self.requestNum != self.requestNumSav2:
-			return
-		LOG('YampScreen: coverDownloadFinished: filename: %s' % (filename), 'spe')
-		self.pixNumCover = COVERS_GOOGLE
-		self.coverFoundPrio = prio
-		self.coverChanged(filename)
+		if self.requestNum == requestNum:
+			self.pixNumCover = COVERS_ONLINE
+			self.coverFoundPrio = prio
+			self.coverChanged(filename)
 
 	# Mp3 /mp4 /M4a / Flac / ogg: ID3 Cover search
 	def searchCoverID3(self, path, prioList):
@@ -4521,7 +4472,6 @@ class YampScreenV33(Screen, InfoBarBase, InfoBarSeek, InfoBarNotifications, Help
 	def showLyricsCB(self):
 		self.startScreenSaverManTimer()
 		self.coverChangedLyrics = False
-		self.coverChangedGoogleLyrics = False
 		self.lyricsScreenActive = False
 		if not self.currentIsVideo or self.videoStartMode != "manual":
 			self.resetScreenSaverTimer()
@@ -5120,9 +5070,9 @@ class YampScreenV33(Screen, InfoBarBase, InfoBarSeek, InfoBarNotifications, Help
 			searchArtist = searchArtist.replace('/', r'\/').strip()
 			LOG('YampScreen: getMbidOnline: Artist: %s searchArtist: %s ' % (self.artistFanartDl, searchArtist), 'all')
 			if config.plugins.yampmusicplayer.searchMbidMode.value == 'standard':
-				url = "http://musicbrainz.org/ws/2/artist/?query=%s&dismax=true" % (quote(searchArtist))
+				url = "https://musicbrainz.org/ws/2/artist/?query=%s&dismax=true" % (quote(searchArtist))
 			else:
-				url = "http://musicbrainz.org/ws/2/artist/?query=%s" % (quote(searchArtist))
+				url = "https://musicbrainz.org/ws/2/artist/?query=%s" % (quote(searchArtist))
 			LOG('YampScreen: getMbidOnline: url: %s' % (url), 'all')
 			callback = boundFunction(self.getMbidParseXML, artistId)
 			loadUrl(self, url, callback=callback, fail=self.getMbidFailed)
@@ -5228,7 +5178,7 @@ class YampScreenV33(Screen, InfoBarBase, InfoBarSeek, InfoBarNotifications, Help
 		headers = {'User-Agent': user_agent}
 		mbid = str(mbid)
 		self.artistIdFanart = artistId
-		url = "http://webservice.fanart.tv/v3/music/%s?api_key=%s" % (quote_plus(mbid), quote_plus(self.fanarttvAppApikey))
+		url = "https://webservice.fanart.tv/v3/music/%s?api_key=%s" % (quote_plus(mbid), quote_plus(self.fanarttvAppApikey))
 		if self.fanarttvPersonalApikey.strip():
 			url = url + '&client_key=%s' % (quote_plus(self.fanarttvPersonalApikey))
 		LOG('YampScreen: getFanarttv:  url: %s' % url, 'all')

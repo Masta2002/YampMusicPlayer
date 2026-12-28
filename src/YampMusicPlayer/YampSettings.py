@@ -146,7 +146,7 @@ coverSearchChoices = [
 		("coverDirTitle", _("search for <title>.<ext> in title-directory")),
 		("coverAlbum", _("search for albumcover.<ext> in title-directory")),
 		("coverDirAny", _("search for any picture in title-directory")),
-		("coverGoogle", _("search at google online")),
+		("coverGoogle", _("search online at deezer.com")),
 		]
 config.plugins.yampmusicplayer.prioCover1 = ConfigSelection(default="coverID3", choices=coverSearchChoices)
 config.plugins.yampmusicplayer.prioCover2 = ConfigSelection(default="coverDirTitle", choices=coverSearchChoices)
@@ -168,13 +168,12 @@ lyrSearchChoices = [
 		("0", _("off")),
 		("lyricsFile", _("search in lyrics-directory")),
 		("lyricsID3", _("search in ID3-tags (mp3, flac, m4a, mp4)")),
-		("lyricsAZ", _("search at azlyrics.com online")),
-		("lyricsChart", _("search at chartlyrics.com online")),
+		("lyricsLRC", _("search online at lrclib.net")),
 		]
 config.plugins.yampmusicplayer.prioLyrics1 = ConfigSelection(default="lyricsFile", choices=lyrSearchChoices)
 config.plugins.yampmusicplayer.prioLyrics2 = ConfigSelection(default="lyricsID3", choices=lyrSearchChoices)
-config.plugins.yampmusicplayer.prioLyrics3 = ConfigSelection(default="lyricsAZ", choices=lyrSearchChoices)
-config.plugins.yampmusicplayer.prioLyrics4 = ConfigSelection(default="lyricsChart", choices=lyrSearchChoices)
+config.plugins.yampmusicplayer.prioLyrics3 = ConfigSelection(default="lyricsLRC", choices=lyrSearchChoices)
+config.plugins.yampmusicplayer.prioLyrics4 = ConfigSelection(default="0", choices=lyrSearchChoices)
 config.plugins.yampmusicplayer.autoSaveLyrics = ConfigYesNo(default=False)
 
 # Fanart Search
